@@ -1,0 +1,7 @@
+{
+  "name": "spread",
+  "title": "模拟盘口价差",
+  "about": "卖一减买一",
+  "needs": { "book": { "kind": "book@1" } },
+  "gives": { "spread": { "kind": "value@1", "unit": "计价币", "params": {} } }
+}

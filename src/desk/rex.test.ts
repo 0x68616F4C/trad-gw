@@ -1,0 +1,35 @@
+import { expect, test } from "bun:test";
+import { placed, observe } from "./rex";
+
+const id = "block:01a2bb99-8474-7acc-bd08-6abe01e030c0";
+test("残缺快照不能当成全关", () => {
+  for (const data of [null, {}, { blocks: [null] }, { blocks: [{ block_id: id }] }])
+    expect(() => placed(data)).toThrow();
+  expect(placed({ blocks: [{ block_id: id, placement: "detached" }] }).size).toBe(0);
+});
+
+test("半行、重复事件、掉线期间关掉、重连后放回、退订", async () => {
+  const event = JSON.stringify({type:"session_event", payload:{event:{type:"session_view_changed"}}}) + "\n";
+  let connections = 0;
+  let visible = true;
+  const seen: boolean[] = [];
+  const done = Promise.withResolvers<void>();
+  async function* stream() {
+    if (++connections === 1) {
+      yield event;
+      visible = false;
+      yield event.slice(0, 10);
+      return;
+    }
+    yield event.replace("session_view_changed", "client_connected");
+    visible = true;
+    yield event.slice(0, 10);
+    yield event.slice(10) + event;
+    done.resolve();
+  }
+  const stop = observe(stream, async () => new Set(visible ? [id] : []),
+    (_, here) => seen.push(here));
+  await done.promise;
+  stop();
+  expect(seen).toEqual([false, true]);
+});

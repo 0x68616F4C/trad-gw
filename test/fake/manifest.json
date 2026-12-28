@@ -1,0 +1,11 @@
+{
+  "name": "fake",
+  "title": "本机模拟行情",
+  "about": "固定种子的历史和可控的实时行情，只供本机测试",
+  "goes": { "http": ["market.test/bars"], "socket": ["market.test"] },
+  "gives": {
+    "candles": { "kind": "candle@1", "live": "socket", "params": { "symbol": "text", "period": ["1m", "1h", "1d"] } },
+    "book": { "kind": "book@1", "live": "socket", "past": false, "params": { "symbol": "text" } },
+    "trades": { "kind": "trade@1", "live": "socket", "past": false, "params": { "symbol": "text" } }
+  }
+}
