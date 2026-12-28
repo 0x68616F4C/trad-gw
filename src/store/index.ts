@@ -18,7 +18,8 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
     if (version > format) throw Error(`数据库格式为 ${version}，当前只支持格式 ${format}，请升级网关后再打开`);
     if (version > 0 && version < format) throw Error(`数据库格式为 ${version}，当前只支持格式 ${format}，请先备份，再换一个空目录启动网关`);
     if (!readonly) {
-      db.exec(schema);
+      // Bun 的 exec 只报最后一条的错，建表要逐条执行。
+      for (const sql of schema.split(";\n")) if (sql.trim()) db.run(sql);
       if (!version) db.run(`PRAGMA user_version=${format}`);
     }
     const data = facts(db, now, readonly);

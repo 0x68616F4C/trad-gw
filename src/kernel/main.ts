@@ -46,7 +46,10 @@ export function openKernel(o:Options) {
     throw Error("请将 GW_HOME 设为自己的目录，移除组和其他用户的写入权限");
   const lock=new Database(join(home,"kernel.lock"));
   try {
-    lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS handoff(build TEXT, at INTEGER)");
+    // 一条一条执行。Bun 的 exec 只报最后一条的错，合在一起会把没抢到锁当成抢到了。
+    lock.exec("PRAGMA busy_timeout=0");
+    lock.exec("BEGIN EXCLUSIVE");
+    lock.exec("CREATE TABLE IF NOT EXISTS handoff(build TEXT, at INTEGER)");
     // 门暂时消失时旧客人也会拉内核。给新版留一秒，拉起失败后仍可重新启动。
     const next=lock.query<{build:string;at:number},[]>("SELECT * FROM handoff").get();
     if(next && older(o.build,next.build) && Math.abs(Date.now()-next.at)<1000)
