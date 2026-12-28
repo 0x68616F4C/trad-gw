@@ -81,3 +81,41 @@ test("随机五千步，逐步对照按写入顺序保存的数组", () => {
     rmSync(dir,{recursive:true,force:true});
   }
 },9500);
+
+test("打包与逐行写入逐步对照，跨包重复、修订、换版和回看", async () => {
+  let seed = 42, now = 0;
+  const pick = (n: number) => Math.floor(((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 2**32)*n);
+  const plain = openStore(":memory:", () => now);
+  const packed = openStore(":memory:", () => now);
+  const ids = ["a","😀","\ue000","09"];
+  for (const s of [plain,packed]) for (let i = 1; i <= 3; i++) {
+    s.saveVersion({manifest:{name:"m",title:"行情",about:"",gives:{}},code:String(i),author:"ai",checks:[]});
+  }
+  try {
+    packed.keep(feed,true);
+    for (let step = 0; step < 100; step++) {
+      now = step+pick(8);
+      const by = 1+pick(3);
+      const batch = Array.from({length:65}, (): Item => {
+        const at = pick(180);
+        return { at, id:ids[pick(4)], known:at+pick(30), v:{ [pick(5)]:pick(9), x:null } };
+      });
+      if (step % 8 === 0) packed.keep(feed,step % 24 !== 8);
+      for (const s of [plain,packed]) {
+        if (step % 5 === 0) s.hide("m",by);
+        if (step % 7 === 0) s.activate("m",by);
+      }
+      expect(packed.add(feed,by,batch)).toBe(plain.add(feed,by,batch));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(packed.add(feed,by,batch.slice(-1))).toBe(0);
+      const span: Span = [pick(60),120+pick(70)];
+      const knownBy = pick(240);
+      for (const opts of [{first:pick(50)},{last:pick(50),knownBy},{knownBy},{}]) {
+        expect(packed.read(feed,span,opts),`第 ${step} 步`).toStrictEqual(plain.read(feed,span,opts));
+      }
+    }
+  } finally {
+    plain.close();
+    packed.close();
+  }
+});

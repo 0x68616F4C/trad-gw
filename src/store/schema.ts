@@ -2,13 +2,18 @@ export const schema = `
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 CREATE TABLE IF NOT EXISTS feed(
-  id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, keep INTEGER DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]'
+  id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, keep INTEGER DEFAULT 0, pending INTEGER DEFAULT 0, fields TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS fact(
   feed INTEGER, at INTEGER, id TEXT, ver INTEGER, rev INTEGER,
   known INTEGER, got INTEGER, v TEXT, holes TEXT,
   PRIMARY KEY(feed,at,id,ver,rev)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS pack(
+  seq INTEGER PRIMARY KEY, feed INTEGER, lo INTEGER, first TEXT, hi INTEGER, last TEXT, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pack_end ON pack(feed,hi,last,lo);
+CREATE INDEX IF NOT EXISTS pack_start ON pack(feed,lo,first,hi);
 CREATE TABLE IF NOT EXISTS receipt(id INTEGER PRIMARY KEY, got INTEGER);
 CREATE TABLE IF NOT EXISTS cover(feed INTEGER, ver INTEGER, start INTEGER, end INTEGER);
 CREATE INDEX IF NOT EXISTS by_end ON cover(feed,end,start,ver);

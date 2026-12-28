@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { openStore } from "./index";
@@ -45,4 +46,39 @@ test("写事务中强杀，另一进程只读和重开只看到完整批次", as
     await child.exited;
     rmSync(dir,{recursive:true,force:true});
   }
+});
+
+test("写入包后、删除原行前强杀，重开只搬一次", async () => {
+  const dir = mkdtempSync("/tmp/gw-move-");
+  const file = dir + "/data";
+  const code = `
+    import { Database } from "bun:sqlite";
+    import { openStore } from "./index";
+    const s = openStore("${file}");
+    const feed = ${JSON.stringify(feed)};
+    const query = Database.prototype.query;
+    Database.prototype.query = function(sql) {
+      if (sql.startsWith("DELETE FROM fact") && query.call(this,"SELECT count(*) n FROM pack").get().n === 1)
+        process.kill(process.pid,"SIGKILL");
+      return query.call(this,sql);
+    };
+    s.keep(feed,true);
+    s.add(feed,1,Array.from({length:1025},(_,at) => ({at,known:at,v:{at}})));
+    s.close();
+  `;
+  const child = Bun.spawn([process.execPath,"-e",code],{cwd:import.meta.dir,timeout:4000,stderr:"inherit"});
+  try {
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    const db = new Database(file);
+    try {
+      const counts = db.query("SELECT (SELECT count(*) FROM pack) packs,count(*) rows FROM fact");
+      expect(counts.get()).toEqual({packs:0,rows:1025});
+      const s = openStore(file);
+      try {
+        expect(s.read(feed,[0,Infinity])).toEqual(Array.from({length:1025},(_,at) => ({at,known:at,v:{at}})));
+      } finally { s.close(); }
+      expect(counts.get()).toEqual({packs:1,rows:1});
+    } finally { db.close(); }
+  } finally { rmSync(dir,{recursive:true,force:true}); }
 });

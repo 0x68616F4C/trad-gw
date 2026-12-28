@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { feedKey, feedOf, type Feed, type Item, type Span } from "../base/index";
+import { type Row, packs } from "./pack";
 
 type ReadOptions = { knownBy?: number; last?: number; first?: number };
-type Row = { at: number; id: string; known: number; v: string; holes: string | null };
 
 function merge(spans: Span[]): Span[] {
   const out: Span[] = [];
@@ -14,8 +14,10 @@ function merge(spans: Span[]): Span[] {
   return out;
 }
 
-export function facts(db: Database, now: () => number) {
-  const find = db.query<{id:number; fields:string}, [string]>("SELECT id,fields FROM feed WHERE key=?");
+export function facts(db: Database, now: () => number, readonly: boolean) {
+  const archive = packs(db);
+  if (!readonly) archive.resume();
+  const find = db.query<{id:number; fields:string; keep:number; pending:number}, [string]>("SELECT id,fields,keep,pending FROM feed WHERE key=?");
   const register = db.query("INSERT OR IGNORE INTO feed(key) VALUES(?)");
   function ensure(feed: Feed) {
     const key = feedKey(feed);
@@ -30,7 +32,8 @@ export function facts(db: Database, now: () => number) {
   const insert = db.query("INSERT INTO fact(feed,at,id,ver,rev,known,got,v,holes) VALUES(?,?,?,?,?,?,?,?,?)");
   const latest = db.query<{got:number},[]>("SELECT got FROM receipt WHERE id=1");
   const add = db.transaction((feed: Feed, by: number, items: Item[]) => {
-    const { id:key, fields } = ensure(feed);
+    const { id:key, fields, keep, pending } = ensure(feed);
+    const packed = archive.lookup(key);
     const names: string[] = JSON.parse(fields);
     const size = names.length;
     const positions = new Map(names.map((name,i) => [name,i]));
@@ -61,19 +64,23 @@ export function facts(db: Database, now: () => number) {
         holes = JSON.stringify(missing);
       }
       const body = JSON.stringify(values);
-      const old = previous.get(key,at,id,by);
+      const old = previous.get(key,at,id,by) ?? packed(at,id,by);
       if (old?.known === known && old.v === body && old.holes === holes) continue;
       insert.run(key,at,id,by,(old?.rev ?? 0)+1,known,got,body,holes);
       count++;
     }
     if (names.length !== size) db.query("UPDATE feed SET fields=? WHERE id=?").run(JSON.stringify(names),key);
     if (count && got > last) db.query("INSERT OR REPLACE INTO receipt VALUES(1,?)").run(got);
+    if (keep && count) {
+      db.query("UPDATE feed SET pending=? WHERE id=?").run(pending+count,key);
+      archive.schedule(key,pending+count);
+    }
     return count;
   }).immediate;
 
   const visible = "ver NOT IN (SELECT ver FROM hidden WHERE name=?)";
   const sql = (forward: boolean) => `
-    SELECT at,id,known,v,holes FROM fact
+    SELECT at,id,ver,rev,known,got,v,holes FROM fact
     WHERE feed=? AND at>=? AND at<? AND ${visible} AND known<=? AND got<=?
     ORDER BY ${forward ? "at,id" : "at DESC,id DESC"},ver DESC,rev DESC`;
   // 字段名和数据必须来自同一个快照，否则并发扩列时会读到未知下标。
@@ -81,14 +88,15 @@ export function facts(db: Database, now: () => number) {
     const key = find.get(feedKey(feed));
     if (first !== undefined && last !== undefined) throw Error("请只选 first 或 last 其中一项");
     const limit = first ?? last ?? Infinity;
-    if (!key || limit <= 0) return [];
+    if (!key || limit <= 0 || !(a < b)) return [];
     const names: string[] = JSON.parse(key.fields);
     const out: Item[] = [];
     let prev: Row | undefined;
     // 只改变时间和身份的顺序，修订始终取最新一版。提前结束时也要释放游标。
     const scan = db.prepare<Row,[number,number,number,string,number,number]>(sql(first !== undefined));
     try {
-      for (const row of scan.iterate(key.id,a,b,feed.module,knownBy,knownBy)) {
+      const rows = scan.iterate(key.id,a,b,feed.module,knownBy,knownBy);
+      for (const row of archive.merge(key.id,a,b,feed.module,knownBy,first !== undefined,rows)) {
         if (prev && prev.at === row.at && prev.id === row.id) continue;
         prev = row;
         const values: unknown[] = JSON.parse(row.v);
@@ -141,10 +149,16 @@ export function facts(db: Database, now: () => number) {
     return out;
   }
   const keep = db.transaction((feed: Feed, on: boolean) => {
-    db.query("UPDATE feed SET keep=? WHERE id=?").run(Number(on),ensure(feed).id);
+    const { id } = ensure(feed);
+    const pending = on ? db.query<{n:number},[number]>("SELECT count(*) n FROM fact WHERE feed=?").get(id)!.n : 0;
+    db.query("UPDATE feed SET keep=?,pending=? WHERE id=?").run(Number(on),pending,id);
+    archive.schedule(id,pending);
   }).immediate;
   function kept(): Feed[] {
     return db.query<{key:string},[]>("SELECT key FROM feed WHERE keep=1 ORDER BY id").all().map(r => feedOf(r.key));
   }
-  return { add, read, cover, covers, gaps, keep, kept };
+  function close() {
+    try { archive.finish(); } finally { db.close(); }
+  }
+  return { add, read, cover, covers, gaps, keep, kept, close };
 }
