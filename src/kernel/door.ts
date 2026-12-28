@@ -96,14 +96,14 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         case "write": return await modules.submit(who,{name:name(),code:word(x.code,"code",1024**2),manifest:x.manifest});
         case "show": return await blocks.show(who,x);
         case "mark": {
-          const feed=blocks.feed(x.feed);
-          blocks.notes.add(who,feed,number(x.at,"at"),word(x.text,"text",1024));
-          blocks.refresh(feed);
+          const feed = blocks.feed(x.feed);
+          const at = number(x.at, "at");
+          const text = word(x.text, "text", 1024);
+          blocks.notes.add(who, feed, at, text);
           break;
         }
         case "forget":
-          blocks.notes.forget(word(x.session,"session"));
-          blocks.refresh();
+          blocks.notes.forget(word(x.session, "session"));
           break;
         case "switch": modules.hub.always(blocks.feed(x.feed),bool(x.on,"on")); break;
         case "use": case "drop": case "more": view!.change(op,x);break;
@@ -183,8 +183,15 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     timeout(socket) {socket.terminate();},
   }});
   chmodSync(path,0o600);
+  // 提交可能在请求超时后才上线，跟随实际切换时刻重试。
+  const changed = modules.hub.changed;
+  modules.hub.changed = name => {
+    changed(name);
+    if (modules.source(name)) blocks.retry(name);
+  };
   return {
     close(next?:string) {
+      modules.hub.changed = changed;
       closing=true;
       for (const socket of sockets) {
         if(next) socket.data.send({do:"restart",build:next});

@@ -1,3 +1,6 @@
+import { Database } from "bun:sqlite";
+import { schema } from "./schema";
+
 import { expect, test } from "bun:test";
 import { openStore } from "./index";
 
@@ -31,4 +34,14 @@ test("最新选区按最后一次操作，设置单独存放",()=>{
     s.dropBlock("a");
     expect(s.lastPick()?.id).toBe("z");
   } finally {s.close();}
+});
+
+test("建库时就有 setting 表", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(schema);
+    expect(db.query("SELECT * FROM setting").all()).toEqual([]);
+  } finally {
+    db.close();
+  }
 });

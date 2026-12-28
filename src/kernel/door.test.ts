@@ -268,3 +268,135 @@ test("错误的块编号和重复接法在握手时就拒绝，不启动替代�
   await expect(guest("desk")).rejects.toThrow(/已有界面/);
   await expect(guest("block",false,"w","missing")).rejects.toThrow(/找不到块/);
 });
+
+test("更新不在窗口里的块要回报不可见", async () => {
+  const { guest } = setup();
+  const desk = await guest("desk");
+  const agent = await guest("agent");
+  const menu = { block: "table" as const, title: "行情", feed: bars };
+  const { block, where } = await agent.call({ do: "show", menu });
+  await desk.call({ do: "seen", where, here: false });
+  expect(await agent.call({ do: "show", block, menu })).toMatchObject({ here: false });
+});
+
+test("模块停用时订阅，启用后自动接上，取消的订阅不复活", async () => {
+  const { guest, messages } = setup();
+  const start = await guest("start");
+  const block = await guest("block");
+  await start.call({ do: "stop", name: "fake" });
+  for (const sub of ["keep", "drop"]) {
+    await block.call({ do: "use", sub, feed: bars, from: end - m });
+  }
+  expect(messages.some(x => x.do === "state" && x.state.is === "error")).toBeTrue();
+  await block.call({ do: "drop", sub: "drop" });
+  await start.call({ do: "start", name: "fake" });
+  await until(() => messages.some(x => x.do === "past" && x.sub === "keep" && x.items.length > 0));
+  expect(messages.some(x => x.do === "past" && x.sub === "drop")).toBeFalse();
+
+  await start.call({ do: "stop", name: "fake" });
+  await block.call({ do: "use", sub: "rollback", feed: bars, from: end - m });
+  await start.call({ do: "rollback", name: "fake", n: 1 });
+  await until(() => messages.some(x => x.do === "past" && x.sub === "rollback" && x.items.length > 0));
+});
+
+test("后加标记只查对应毫秒，实时更新不重查、不重发相同文字", async () => {
+  const { guest, messages, kernel, fake, step, store } = setup();
+  const block = await guest("block");
+  const start = await guest("start");
+  const at = end - m;
+  await block.call({ do: "use", sub: "x", feed: bars, from: at });
+  await until(() => messages.some(x => x.do === "past" && x.items.length > 0));
+  const spans: number[][] = [];
+  const hub = kernel.modules.hub;
+  const query = hub.query;
+  hub.query = (who, feed, span) => {
+    spans.push(span);
+    return query(who, feed, span);
+  };
+  await start.call({ do: "mark", feed: bars, at, text: "{close}" });
+  await until(() => messages.some(x => x.do === "marks" && x.items[0]?.text !== "—"));
+  const marks = store.marks;
+  let reads = 0;
+  store.marks = feed => {
+    reads++;
+    return marks(feed);
+  };
+  messages.length = 0;
+  step(1000);
+  fake.tick();
+  await until(() => messages.some(x => x.do === "now"));
+  await start.call({ do: "forget", session: "other" });
+  await block.call({ do: "find" });
+  expect(reads).toBe(0);
+  expect(spans).toEqual([[at, at + 1]]);
+  expect(messages.some(x => x.do === "marks")).toBeFalse();
+  await start.call({ do: "forget", session: "a" });
+  await until(() => messages.some(x => x.do === "marks" && !x.items.length));
+});
+
+test("算出来的历史不入库，后加标记能补值，再加同刻标记仍有值", async () => {
+  const { guest, messages, store } = setup();
+  const feed = { module: "line", output: "line", params: {}, from: { bars } };
+  store.saveVersion({
+    manifest: {
+      name: "line", title: "线", about: "收盘价",
+      needs: { bars: { kind: "candle@1" } },
+      gives: { line: { kind: "value@1", params: {}, try: {}, unit: "元" } },
+    },
+    code: `return {
+      calc({ inputs }) {
+        return inputs.bars.map(({ at, v }) => ({ at, v: { value: v.close } }));
+      }
+    }`,
+    author: "test",
+    checks: [{ what: "测试", ok: true, say: "通过" }],
+  });
+  store.activate("line", 1);
+  const block = await guest("block");
+  const agent = await guest("agent");
+  const at = end - m;
+  await block.call({ do: "use", sub: "line", feed, from: at });
+  const value = () => messages.flatMap(x => x.do === "past" ? x.items : []).find(x => x.at === at)?.v.value;
+  await until(() => value() !== undefined);
+  expect(store.read(feed, [at, end])).toEqual([]);
+  await agent.call({ do: "mark", feed, at, text: "{value}" });
+  const last = () => messages.findLast(x => x.do === "marks")?.items;
+  await until(() => last()?.[0]?.text === String(value()));
+  await agent.call({ do: "mark", feed, at, text: "收盘{value}" });
+  await until(() => last()?.length === 2);
+  expect(last()?.map(x => x.text)).toEqual([String(value()), "收盘" + value()]);
+});
+
+test("已经在收的块停启后继续收到实时行情", async () => {
+  const { guest, messages, fake, step } = setup();
+  const start = await guest("start");
+  const block = await guest("block");
+  await block.call({ do: "use", sub: "x", feed: bars, from: end - m });
+  await until(() => messages.some(x => x.do === "state" && x.state.is === "live"));
+  await start.call({ do: "stop", name: "fake" });
+  await until(() => messages.some(x => x.do === "state" && x.state.is === "off"));
+  messages.length = 0;
+  await start.call({ do: "start", name: "fake" });
+  await until(() => messages.some(x => x.do === "state" && x.state.is === "live"));
+  step(1000);
+  fake.tick();
+  await until(() => messages.some(x => x.do === "now" && x.items.some(r => r.known === end + 1000)));
+});
+
+test("隐藏时清除最后一个标记，回来时清空旧文字", async () => {
+  const { guest, messages } = setup();
+  const desk = await guest("desk");
+  const start = await guest("start");
+  const block = await guest("block");
+  const at = end - m;
+  await start.call({ do: "mark", feed: bars, at, text: "收盘" });
+  await block.call({ do: "use", sub: "x", feed: bars, from: at });
+  await until(() => messages.some(x => x.do === "marks" && x.items.length === 1));
+  await desk.call({ do: "seen", where: "a", here: false });
+  messages.length = 0;
+  await start.call({ do: "forget", session: "a" });
+  await desk.call({ do: "seen", where: "a", here: true });
+  await until(() => messages.some(x => x.do === "past"));
+  await block.call({ do: "find" });
+  expect(messages.some(x => x.do === "marks" && !x.items.length)).toBeTrue();
+});

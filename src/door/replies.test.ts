@@ -13,3 +13,7 @@ test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
   expect(()=>reply("query",{items:[],covers:[],state:null})).toThrow();
   expect(()=>reply("show",{block:7})).toThrow();
 });
+
+test("show 必须说明块是否可见", () => {
+  expect(() => reply("show", { block: "1", where: "w" })).toThrow();
+});

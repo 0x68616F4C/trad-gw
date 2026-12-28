@@ -48,7 +48,7 @@ type Results = {
   draft: (Report & {name:string; manifest:unknown; code:string; errors:string[]}) | null;
   propose: { ok:boolean; say:string };
   write: Report;
-  show: { block: string; where: string };
+  show: { block: string; where: string; here: boolean };
   open: string;
   setting: string | null;
 };

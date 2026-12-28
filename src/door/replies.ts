@@ -151,6 +151,7 @@ export function reply(op: Ask["do"], value: unknown) {
     case "show":
       word(row(value).block,"block");
       check(typeof row(value).where === "string");
+      bool(row(value).here, "here");
       break;
     case "open": word(value,"where"); break;
     case "setting": check(value === null || typeof value === "string"); break;

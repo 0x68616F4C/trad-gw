@@ -16,10 +16,7 @@ export function notes(db: Database, now: () => number) {
 
   function setting(key: string, value?: string) {
     if (value !== undefined) {
-      db.run("CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
       db.query("INSERT OR REPLACE INTO setting VALUES(?,?)").run(key, value);
-    } else if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='setting'").get()) {
-      return null;
     }
     return db.query<{value: string}, [string]>("SELECT value FROM setting WHERE key=?").get(key)?.value ?? null;
   }
