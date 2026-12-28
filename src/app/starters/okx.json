@@ -1,0 +1,5 @@
+{
+  "name":"okx", "title":"OKX", "market":"现货", "symbol":"{coin}-USDT",
+  "hosts":["www.okx.com","ws.okx.com"],
+  "coins":["BTC","ETH","SOL","DOGE"], "periods":["1m","15m","1h","4h","1d"]
+}

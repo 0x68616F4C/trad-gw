@@ -1,0 +1,5 @@
+{
+  "name":"binance", "title":"币安", "market":"现货", "symbol":"{coin}USDT",
+  "hosts":["api.binance.com","stream.binance.com"],
+  "coins":["BTC","ETH","SOL","BNB"], "periods":["1m","15m","1h","4h","1d"]
+}

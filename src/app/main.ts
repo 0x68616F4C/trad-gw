@@ -4,8 +4,8 @@ const role = process.argv[2];
 const build = process.env.GW_BUILD || "dev";
 
 if (role === "kernel") {
-  const { runKernel } = await import("../kernel");
-  await runKernel(build);
+  const { kernel } = await import("./desk");
+  await kernel(build);
   process.exit(0);
 }
 
@@ -23,4 +23,18 @@ if (role === "block") {
   const { block } = await import("./block");
   const { openTerm } = await import("../term");
   await block(id, build, await openTerm(), rexDesk("").here(process.env) ?? undefined);
+}
+if (role==="desk") await (await import("./desk")).desk(build);
+
+if (!role) {
+  const {connect}=await import("../door");
+  const ui=rexDesk("");
+  const where=ui.here(process.env)??undefined;
+  const c=await connect({as:"start",build,where});
+  try {
+    const {openTerm}=await import("../term");
+    const {start}=await import("./start");
+    const term=await openTerm();
+    try {await start(c,term,{env:ui.env})} finally {term.close()}
+  } finally {c.close()}
 }

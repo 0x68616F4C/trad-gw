@@ -1,0 +1,1 @@
+"请画 {title} 的 {symbol} {market} {period} K 线，历史和实时都要。模块名用 {name}，只访问已批准的 {hosts}。先用网关 guide 看写法，再用 write 提交，通过后用 show 摆图。"
