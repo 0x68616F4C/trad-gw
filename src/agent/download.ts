@@ -13,7 +13,7 @@ function cell(x: unknown) {
 }
 
 // 页尾的缺口可能延续到下一页，只在见到下一段覆盖时才结算。
-function coverage(start: number) {
+function coverage(start: number, advice: string) {
   const holes: string[] = [];
   let count = 0, cursor = start;
   function gap(end: number) {
@@ -25,7 +25,7 @@ function coverage(start: number) {
       let prior = -Infinity;
       for (const [a,b] of covers) {
         if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < prior || b <= a)
-          throw Error("收集范围异常，请重新查询");
+          throw Error("收集范围异常" + advice);
         prior = b;
         if (a >= end || b <= from) continue;
         gap(Math.max(a, from));
@@ -57,7 +57,8 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
   const measures = fieldUnits(k,u);
   const fields = Object.keys(k.fields);
   const columns = ["at","known","final", ...(k.identity.includes("id") ? ["id"] : []), ...fields].join(",");
-  const covered = coverage(start);
+  const advice = "，请重查。反复失败请用 draft 检查模块 " + feed.module + " 的 " + feed.output;
+  const covered = coverage(start, advice);
   let first: number | undefined, last: Item | undefined, state: State | undefined;
   let count = 0, from = start, paged = false;
   let buf = columns + "\r\n", path = "", fd: number | undefined;
@@ -107,7 +108,7 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
         throw Error("下一页起点异常，请检查内核版本后重查");
       if (next !== null) paged = true;
       const end = next ?? to;
-      if (asOf !== (items.at(-1)?.at ?? null)) throw Error("最新时间与数据不符，请重查");
+      if (asOf !== (items.at(-1)?.at ?? null)) throw Error("最新时间与数据不符" + advice);
       if (!state || items.length || page.state.is !== "live") state = page.state;
       covered.add(covers, from, end);
 
@@ -131,11 +132,12 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
       if (next !== null || csv || fd !== undefined) flush();
     }
 
+    if (from === start && from < to) throw Error("查询超时，请缩短时段后重试");
     if (paged && versions(found, feed) !== versions(await ctx.ask({do:"find"}), feed))
       throw Error("下载期间模块换版，请重新查询整段数据");
     const info = state ? status(state, last?.at ?? null, feed, out, last?.known, collecting) : "";
     const more = from < to
-      ? `到 ${local(from)} 为止，共 ${count} 条，后面的还没下载，用 from=${local(from)} 再问一次接着来，to=${local(to)}`
+      ? `到 ${local(from)} 为止，共 ${count} 条，后面的还没下载，请缩短时段，用 from=${local(from)} 再问一次接着来，to=${local(to)}`
       : "";
     const range = first !== undefined && last ? local(first) + " 至 " + local(last.at) : "";
     const head = [

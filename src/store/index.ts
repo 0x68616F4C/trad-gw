@@ -1,6 +1,6 @@
 import { statfsSync } from "node:fs";
 import { Database } from "bun:sqlite";
-import { schema } from "./schema";
+import { format, schema } from "./schema";
 import { facts } from "./facts";
 import { modules } from "./modules";
 import { notes } from "./notes";
@@ -16,11 +16,11 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
   try {
     db.run("PRAGMA busy_timeout=2000");
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
-    if (version > 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请升级网关后再打开`);
-    if (version > 0 && version < 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请先备份，再换一个空目录启动网关`);
+    if (version > format) throw Error(`数据库格式为 ${version}，当前只支持格式 ${format}，请升级网关后再打开`);
+    if (version > 0 && version < format) throw Error(`数据库格式为 ${version}，当前只支持格式 ${format}，请先备份，再换一个空目录启动网关`);
     if (!readonly) {
       db.exec(schema);
-      if (!version) db.run("PRAGMA user_version=5");
+      if (!version) db.run(`PRAGMA user_version=${format}`);
     }
     const data = facts(db, now, readonly);
     let timer: ReturnType<typeof setTimeout> | undefined;

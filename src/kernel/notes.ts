@@ -1,4 +1,4 @@
-import { feedKey, type Feed, type Item, type Span } from "../base";
+import { noteKey, sourcePeriod, spanMs, type Feed, type Item, type Span } from "../base";
 import type { Store } from "../store";
 import type { Modules } from "./modules";
 
@@ -25,123 +25,72 @@ function fill(text: string, item?: Item) {
 }
 
 type Mark = { at: number; session: string; text: string };
-type Point = { item?: Item; loading?: boolean };
-type Listener = (marks: Mark[]) => void;
+type Listener = (marks: ReturnType<Store["related"]>) => void;
 
-function group(store: Store, feed: Feed) {
-  const listeners = new Set<Listener>();
-  const points = new Map<number, Point>();
-  let rows: Mark[] = [];
-  let shown: Mark[] = [];
-
-  function reload() {
-    rows = store.marks(feed);
-    const times = new Set(rows.map((row) => row.at));
-    for (const at of points.keys()) if (!times.has(at)) points.delete(at);
-    for (const at of times) if (!points.has(at)) points.set(at, {});
-  }
-
-  function publish() {
-    const next = rows.map(({ at, session, text }) => ({
-      at,
-      session,
-      text: fill(text, points.get(at)?.item),
-    }));
-    if (
-      next.length === shown.length &&
-      next.every((r, i) => r.at === shown[i]?.at && r.session === shown[i]?.session && r.text === shown[i]?.text)
-    )
-      return;
-    shown = next;
-    for (const send of listeners) send(shown);
-  }
-
-  let initial = true;
-  function update(items: Item[]) {
-    let changed = false;
-    if (points.size)
-      for (const item of items) {
-        const point = points.get(item.at);
-        if (!point) continue;
-        const old = point.item;
-        if (old && item.final === false && (old.final !== false || old.known > item.known)) continue;
-        point.item = item;
-        changed = true;
-      }
-    if (initial) {
-      initial = false;
-      for (const [at, point] of points) {
-        if (!point.item && !point.loading) point.item = store.read(feed, [at, at + 1], { last: 1 })[0];
-      }
-      changed = true;
-    }
-    if (changed) publish();
-  }
-
-  reload();
-  return {
-    listeners,
-    points,
-    update,
-    reload,
-    publish,
-    current: () => shown,
-    has: (session: string) => rows.some((row) => row.session === session),
-  };
+function start(at: number, period?: string) {
+  const width = period && spanMs(period);
+  if (!width) return at;
+  const offset = period.endsWith("w") ? 4 * 86400000 : 0;
+  return Math.floor((at - offset) / width) * width + offset;
 }
 
 export function openNotes(store: Store, hub: Pick<Modules["hub"], "query">) {
-  const groups = new Map<string, ReturnType<typeof group>>();
+  const pending = new Set<{session: string}>();
+  const groups = new Map<string, Set<Listener>>();
+  function publish(key: string) {
+    const listeners = groups.get(key);
+    if (!listeners) return;
+    const rows = store.related(key);
+    for (const send of listeners) send(rows);
+  }
   return {
     pick(id: string, feed: Feed, span: Span) {
       store.pick(id, { feed, span });
     },
     latest: store.lastPick,
-    watch(feed: Feed, send: Listener) {
-      const key = feedKey(feed);
-      const g = groups.get(key) ?? group(store, feed);
-      groups.set(key, g);
-      g.listeners.add(send);
-      if (!g.points.size || g.current().length) send(g.current());
+    watch(feed: Feed, send: (marks: Mark[]) => void) {
+      const key = noteKey(feed);
+      const period = sourcePeriod(feed);
+      const listeners = groups.get(key) ?? new Set<Listener>();
+      groups.set(key, listeners);
+      const show: Listener = rows => {
+        send(rows.map(({at, session, text, feed}) => {
+          const original = sourcePeriod(feed);
+          if (original && original !== period) text = original + " · " + text;
+          return {at: start(at, period), session, text};
+        }));
+      };
+      listeners.add(show);
+      show(store.related(key));
       return {
-        update: g.update,
         drop() {
-          g.listeners.delete(send);
-          if (!g.listeners.size) groups.delete(key);
+          listeners.delete(show);
+          if (!listeners.size) groups.delete(key);
         },
       };
     },
     add(session: string, feed: Feed, at: number, text: string) {
       check(text);
-      store.mark({ session, feed, at, text });
-      const g = groups.get(feedKey(feed));
-      if (!g) return;
-      g.reload();
-      const point = g.points.get(at)!;
-      if (point.loading) return;
-      if (point.item || !text.includes("{")) return g.publish();
-      point.loading = true;
-      // 补查期间可能已经收到了更新的行情，或同一时刻的标记已被删掉。
-      void hub
-        .query(session, feed, [at, at + 1])
-        .then(({ items }) => {
-          point.item ??= items.findLast((item) => item.at === at);
-        })
-        .catch(() => {
-          // 查不到仍保留原话，等行情到达再填。
-        })
-        .finally(() => {
-          point.loading = false;
-          if (g.points.get(at) === point) g.publish();
-        });
+      function save(item?: Item) {
+        store.mark({session, feed, at, text}, fill(text, item));
+        publish(noteKey(feed));
+      }
+      if (!text.includes("{")) return save();
+      const point = start(at, sourcePeriod(feed));
+      const span: Span = [point, point + 1];
+      const request = {session};
+      pending.add(request);
+      return hub.query(session, feed, span).then(
+        ({items}) => items.findLast(item => item.at === point),
+        () => store.read(feed, span, {last:1})[0],
+      ).then(item => {
+        if (pending.has(request)) save(item);
+      }).finally(() => pending.delete(request));
     },
     forget(session: string) {
-      store.forget(session);
-      for (const g of groups.values()) {
-        if (!g.has(session)) continue;
-        g.reload();
-        g.publish();
-      }
+      for (const request of pending) if (request.session === session) pending.delete(request);
+      const keys = store.forget(session);
+      for (const key of keys) publish(key);
     },
   };
 }

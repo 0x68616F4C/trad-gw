@@ -8,7 +8,7 @@ const hub = {
   },
 };
 
-test("缺值、公式、数字和连续两次清除，重开不能复活已清除的标记", () => {
+test("缺值、公式、数字和连续两次清除，重开不能复活已清除的标记", async () => {
   const store = openStore(":memory:");
   const feed = { module: "m", output: "line", params: {} };
   try {
@@ -16,7 +16,7 @@ test("缺值、公式、数字和连续两次清除，重开不能复活已清�
     for (const text of ["涨了3", "高点９", "{price}", "来自٣"])
       expect(() => notes.add("a", feed, 0, text)).toThrow();
     notes.add("a", feed, 0, "第一条");
-    notes.add("b", feed, 0, "{value} {open} {change}");
+    await notes.add("b", feed, 0, "{value} {open} {change}");
     notes.forget("a");
     notes.add("a", feed, 0, "第二条");
     notes.forget("a");
@@ -26,68 +26,57 @@ test("缺值、公式、数字和连续两次清除，重开不能复活已清�
     openNotes(store, hub)
       .watch(feed, (rows) => {
         texts = rows.map((x) => x.text);
-      })
-      .update([]);
-    expect(texts).toEqual(["42 — —", "留下"]);
+      });
+    expect(texts).toEqual(["— — —", "留下"]);
   } finally {
     store.close();
   }
 });
 
-test("算出来的值和未收盘的值跨批保留，迟到的半根不能盖掉收盘", () => {
-  const store = openStore(":memory:");
-  const feed = { module: "m", output: "line", params: {} };
+test("换周期和重开都保留标记时的数，按源和计算参数隔离",async()=>{
+  const store=openStore(":memory:");
+  const h=3600000;
+  const bars=(period:string,symbol="A")=>({module:"m",output:"bars",params:{symbol,period}});
+  const line=(period:string,n=5,symbol="A")=>({module:"avg",output:"line",params:{n},from:{bars:bars(period,symbol)}});
+  let value=42;
+  const notes=openNotes(store,{async query(){
+    return {items:[{at:h,known:h+1,final:false,v:{value}}],state:{is:"live",last:h},covers:[],asOf:h,next:null};
+  }});
   try {
-    const notes = openNotes(store, hub);
-    notes.add("a", feed, 1, "{value}");
-    notes.add("b", feed, 2, "{close}");
-    let texts: string[] = [];
-    const marks = notes.watch(feed, (rows) => {
-      texts = rows.map((x) => x.text);
+    await notes.add("a",line("1h"),h,"均值 {value}");
+    value=51;
+    const reopened=openNotes(store,hub);
+    const sent:string[][]=[];
+    reopened.watch(line("4h"),rows=>{
+      expect(rows.map(r=>r.at)).toEqual([0]);
+      sent.push(rows.map(r=>r.text));
     });
-    marks.update([{ at: 1, known: 1, v: { value: 42 } }]);
-    marks.update([{ at: 2, known: 3, final: false, v: { close: 9 } }]);
-    expect(texts).toEqual(["42", "9"]);
-    marks.update([{ at: 2, known: 4, v: { close: 10 } }]);
-    marks.update([{ at: 2, known: 5, final: false, v: { close: 8 } }]);
-    expect(texts[1]).toBe("10");
-  } finally {
-    store.close();
-  }
+    expect(sent.at(-1)).toEqual(["1h · 均值 42"]);
+    await notes.add("b",line("1h"),h,"新值 {value}");
+    for(const f of [line("4h",6),line("4h",5,"B"),bars("4h"),{...line("4h"),output:"other"}])
+      notes.watch(f,rows=>expect(rows).toEqual([]));
+    notes.watch(line("1h"),rows=>expect(rows.map(r=>r.text)).toEqual(["均值 42","新值 51"])).drop();
+    reopened.forget("a");
+    expect(sent.at(-1)).toEqual(["1h · 新值 51"]);
+  } finally {store.close()}
 });
 
-test("同刻共用一次补查，迟回的旧值和重复的实时值都不再推送", async () => {
-  const store = openStore(":memory:");
-  const feed = { module: "m", output: "line", params: {} };
+test("非整点标记按原周期取数，清除后迟回的查询不能复活",async()=>{
+  const store=openStore(":memory:");
+  const feed={module:"m",output:"bars",params:{period:"1h"}};
+  const wait=Promise.withResolvers<void>();
+  let start=-1;
+  const notes=openNotes(store,{async query(_,f,[from]){
+    start=from;
+    await wait.promise;
+    return {items:[{at:from,known:from+1,v:{close:10}}],state:{is:"live",last:from},covers:[],asOf:from,next:null};
+  }});
   try {
-    const ready = Promise.withResolvers<void>();
-    let calls = 0;
-    const notes = openNotes(store, {
-      async query() {
-        calls++;
-        await ready.promise;
-        return {
-          items: [{ at: 1, known: 1, v: { value: 1 } }],
-          state: { is: "live", last: 1 },
-          covers: [],
-          asOf: 1,
-          next: null,
-        };
-      },
-    });
-    const sent: string[][] = [];
-    const watch = notes.watch(feed, (rows) => sent.push(rows.map((x) => x.text)));
-    watch.update([]);
-    sent.length = 0;
-    notes.add("a", feed, 1, "{value}");
-    notes.add("b", feed, 1, "值{value}");
-    watch.update([{ at: 1, known: 2, v: { value: 2 } }]);
-    ready.resolve();
-    await Bun.sleep(0);
-    watch.update([{ at: 1, known: 3, v: { value: 2 } }]);
-    expect(calls).toBe(1);
-    expect(sent).toEqual([["2", "值2"]]);
-  } finally {
-    store.close();
-  }
+    const work=notes.add("a",feed,3600123,"收 {close}");
+    notes.forget("a");
+    wait.resolve();
+    await work;
+    expect(store.sessions()).toEqual([]);
+    expect(start).toBe(3600000);
+  } finally {store.close()}
 });

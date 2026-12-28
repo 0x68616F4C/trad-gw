@@ -95,7 +95,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       const op=authorize(h!,x.do);
       const name=()=>word(x.name,"name");
       switch(op) {
-        case "find": return {modules:modules.list(),sessions:store.sessions(),feeds:modules.hub.list(),blocks:blocks.list(h!.as==="agent" ? who : undefined),pick:blocks.notes.latest()};
+        case "find": return {modules:modules.list(),sessions:store.sessions(),feeds:modules.hub.list(),blocks:blocks.list(h!.as==="agent" ? who : undefined),pick:blocks.notes.latest(h!.as==="block" ? h!.block : undefined)};
         case "draft": return modules.draft(name());
         case "query": return await modules.hub.query(who,blocks.feed(x.feed),span(x));
         case "propose": {
@@ -109,7 +109,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
           const feed = blocks.feed(x.feed);
           const at = number(x.at, "at");
           const text = word(x.text, "text", 1024);
-          blocks.notes.add(who, feed, at, text);
+          await blocks.notes.add(who, feed, at, text);
           break;
         }
         case "forget":

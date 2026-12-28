@@ -2,7 +2,7 @@ import type { Scene, Layout, Context, Rect } from "./types";
 import { prepare, layers } from "./layers";
 import { font, width } from "./theme";
 import { ticks, times, precision, format, stamp, compact, trim } from "./scale";
-import { header, legend, marks, dash } from "./overlay";
+import { header, legend, marks, markColumns, dash } from "./overlay";
 export { layers };
 export { track } from "./track";
 export { caption } from "./caption";
@@ -152,7 +152,8 @@ export function draw(g: Context, s: Scene): Layout {
         hi += pad;
       }
       const notes = s.marks.filter(m => (m.pane ?? 0) === i && m.at >= from && m.at < to);
-      const extra = notes.length ? Math.min(40, p.h / 4) : 0;
+      const rows = notes.length ? Math.ceil(notes.length / markColumns(p, notes.length)) : 0;
+      const extra = rows ? Math.min(8 + 32 * rows, p.h / 2) : 0;
       const pad = Math.min(32, Math.max(12, p.h * 0.05));
       const y1 = end - pad,
         range = Math.max(1, y1 - start - pad - extra);

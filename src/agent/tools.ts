@@ -27,7 +27,7 @@ export const tools = [
   tool("propose","请用户批准模块访问新域名。说明用途，没批准就停。",{name:str,title:str,hosts:{type:"array",items:str},why:str}),
   tool("write","交一版模块，检查通过自动上线。先 guide 看写法。",{name:str,manifest:obj,code:str}),
   tool("show","在会话旁摆一块，只交 menu。带块编号 block 则替换，menu 为 null 则移除。先 guide 看菜单。",{block:str,menu:{type:["object","null"]}},["menu"]),
-  tool("mark","标一句结论。别写数字，用 {open} {high} {low} {close} {value} {change}。",{feed,at:time,text:str}),
+  tool("mark","标一句结论。跨周期显示，数值按标记时的行情固定。别写数字，用 {open} {high} {low} {close} {value} {change}。",{feed,at:time,text:str}),
   tool("switch","用户明说才切换。on 为 true 一直收，false 看的时候收。",{feed,on:flag}),
 ];
 
@@ -120,7 +120,8 @@ export async function call(name:string,args:unknown,ctx:Context) {
   const abort=new AbortController();
   const pending=Promise.withResolvers<ReturnType<typeof reply>>();
   const timer=(ctx.delay??setTimeout)(()=>{
-    pending.resolve(reply("还在查，用 draft 看结果。其他操作请先 find 核实，别重复提交。"));
+    pending.resolve(reply(name==="write" ? "还在查，用 draft 看结果，别重复提交。" :
+      name==="query" ? "查询超时，请缩短时段后重试。" : "操作超时，请用 find 核实后再试。"));
     abort.abort();
   },40000);
   async function task() {
@@ -131,12 +132,14 @@ export async function call(name:string,args:unknown,ctx:Context) {
       text=e instanceof Error && /[一-龥]/.test(e.message)
         ? e.message.replace(/^Error: /,"") : "请检查内核连接和输入，用 find 核实后重试";
     }
-    if(error && /^(版本不同|内核正在换版|正在切换内核)/.test(text))
+    if(error && name==="query" && /超时|内核未及时回复/.test(text))
+      text="查询超时，请缩短时段后重试。";
+    else if(error && /^(版本不同|内核正在换版|正在切换内核)/.test(text))
       text="内核正在换版，请等待重连，用 find 或 draft 核实后再操作，别重复提交。";
     else if(error && /^(?:\d+ 秒内)?(未连上内核|无法连接内核|门没连上)/.test(text))
-      text="门没连上，请停止操作，让用户检查 GW_HOME 权限和 kernel.log 后再试。";
+      text="网关连接中断，请停止操作，让用户检查 GW_HOME 权限和 kernel.log 后再试。";
     else if(error && /^内核连接(中断|已断开)/.test(text))
-      text="门已断开，请停止当前操作，等待自动重连后用 find 或 draft 核实，别重复提交。";
+      text="网关连接中断，正在自动重连，请稍后用 find 核实，别重复提交。";
     if(text.length>limit && !abort.signal.aborted){
       const file=await save(ctx.home,text,abort.signal);
       text="完整结果 "+file+"\n"+text;

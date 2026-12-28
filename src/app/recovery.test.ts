@@ -56,7 +56,7 @@ test("强杀独立内核后灰显旧图，重启再接上，静止时不出帧",
     await wait(()=>messages.includes("idle") && (colors.at(-1)??0)>100);
     const first=pid();
     process.kill(first,"SIGKILL");
-    await wait(()=>messages.some(m=>m.includes("内核断开")));
+    await wait(()=>messages.some(m=>m==="网关已断开，正在重连"));
     await wait(()=>pid()!==first && messages.at(-1)==="idle" && (colors.at(-1)??0)>100);
     expect(colors.slice(colors.findIndex(n=>n>100)).includes(0)).toBe(true);
     await Bun.sleep(100);

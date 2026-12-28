@@ -251,3 +251,18 @@ test("K 线读数旁保留清单图例",()=>{
   first(s).name="现货行情";
   expect(trace(s).labels).toContain("现货行情");
 });
+
+test("窄图同根多条长标记逐行摆放，不相互遮住",()=>{
+  const s=scene(20);
+  s.w=400;
+  s.marks=Array.from({length:7},()=>({at:19000,text:"1h · 回落后企稳 48940.5"}));
+  const {calls,layout:{plot}}=trace(s);
+  const boxes=calls.filter(c=>c[0]==="rect" && c[4]===26).map(c=>c.slice(1,4).map(Number));
+  expect(boxes).toHaveLength(7);
+  for(const [i,b] of boxes.entries()){
+    expect(b[0]!).toBeGreaterThanOrEqual(plot.x);
+    expect(b[0]!+b[2]!).toBeLessThanOrEqual(plot.x+plot.w+0.001);
+    for(const a of boxes.slice(0,i))
+      expect(Math.abs(a[1]!-b[1]!)>=26 || a[0]!+a[2]!<=b[0]! || b[0]!+b[2]!<=a[0]!).toBeTrue();
+  }
+});

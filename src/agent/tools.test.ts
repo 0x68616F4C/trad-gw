@@ -284,3 +284,22 @@ test("开图时均线继承无分隔符品种的计价，异币种不可叠",asy
   expect((await show("BTCUSDT")).s).toContain("不同");
   expect((await show("XEUR")).s).toContain("symbols");
 });
+
+test("查询失败指出反复失败时该检查的模块，稀少事件只报最后一条",async()=>{
+ for(const query of [{...data,asOf:null},{...data,covers:[[at,at]]}]) {
+   expect((await setup({query}).run("query",{feed,from,to})).s).toMatch(/反复.*market/);
+ }
+ const info=structuredClone(found);
+ info.modules[0]!.manifest!.gives.k!.kind="liquidation@1";
+ const {s}=await setup({find:info}).run("find");
+ expect(s).not.toContain("已过期");
+ expect(s).toContain("最后一条 "+from);
+});
+
+test("首页超时不产生空 CSV 或假续点",async()=>{
+ const {bad,s,home}=await pages([new Promise(()=>{})],true);
+ expect(bad).toBeTrue();
+ expect(s).toContain("缩短时段");
+ expect(s).not.toContain("draft");
+ expect(Array.from(new Bun.Glob("tmp/*.csv").scanSync(home))).toEqual([]);
+});

@@ -33,6 +33,19 @@ export class View {
     this.cursor=undefined;
   }
 
+  restore(pane:number,[from,to]:Span) {
+    const target=this.periods[pane]!;
+    const step=target.period ?? 1;
+    const offset=target.weekly ? 4*86400000 : 0;
+    const a=this.align(from,step,offset), b=this.align(to-1,step,offset)+step;
+    this.pane=pane;
+    this.pick=[a,b];
+    if (a<this.range.from) {
+      this.length=Math.max(this.length,b-a+2*this.step);
+      this.move(Math.round((a+b+this.length)/2));
+    }
+  }
+
   advance(now:number) {
     const next=Math.max(this.live,this.align(now)+this.step);
     if (this.latest) this.end+=next-this.live;

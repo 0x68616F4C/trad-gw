@@ -1,7 +1,7 @@
 import {Database} from "bun:sqlite";
 import {chmodSync,copyFileSync,linkSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,rmSync} from "node:fs";
 import {basename,dirname,join} from "node:path";
-import {schema} from "./schema";
+import {format,schema} from "./schema";
 
 export function copyStore(home:string,file:string,restore:boolean){
   const dbFile=join(home,"store.db");
@@ -20,7 +20,7 @@ export function copyStore(home:string,file:string,restore:boolean){
       const db=new Database(tmp,{readonly:true});
       try{
         const tables=new Set(db.query<{name:string},[]>("SELECT name FROM sqlite_master WHERE type='table'").all().map(t=>t.name));
-        if(db.query("PRAGMA user_version").values()[0]?.[0]!==5 ||
+        if(db.query("PRAGMA user_version").values()[0]?.[0]!==format ||
           [...schema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].some(m=>!tables.has(m[1]!)) ||
           db.query("PRAGMA quick_check").values()[0]?.[0]!=="ok")
           throw Error("请选用当前网关生成的完整备份");

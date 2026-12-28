@@ -63,3 +63,15 @@ test("副图按自己的一小时周期选，含拖到的末根并排除下一�
   const end=Math.floor((v.range.from+58*60000)/step)*step+step;
   expect(v.pick).toEqual([start,end]);
 });
+
+test("切换周期只向外对齐显示边界，旧选区留在视野里",()=>{
+  const view=setup(),h=3600000;
+  const original:[number,number]=[h*101,h*104];
+  view.periods=[{period:4*h,weekly:false}];
+  view.reset(4*h,false,800,2000*h);
+  view.restore(0,original);
+  expect(view.pick).toEqual([100*h,104*h]);
+  expect(view.range.from).toBeLessThanOrEqual(100*h);
+  expect(view.range.to).toBeGreaterThanOrEqual(104*h);
+  expect(original).toEqual([101*h,104*h]);
+});

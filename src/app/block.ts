@@ -1,4 +1,4 @@
-import { feedKey, type Feed, type Manifest, type Output } from "../base";
+import { noteKey, feedKey, type Feed, type Manifest, type Output } from "../base";
 import { connect, gatewayArgv, gatewayHome, type Client, type Push } from "../door";
 import { units } from "../kinds";
 import { checkMenu, type Menu } from "../menu";
@@ -17,7 +17,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   const done=Promise.withResolvers<void>();
   let menu:Menu|undefined, client:Client|undefined;
   let serial=0, revision=0, message="", hidden=false, closed=false;
-  let selection:Promise<boolean>|undefined;
+  let selection:{feed:Feed;from:number;to:number;ready:Promise<boolean>}|undefined;
   let placeholder:Timer|undefined;
   let busy=false, dirty=false, pending:Timer|undefined, lastFrame=-Infinity, urgent=false;
   let size=geometry(term), dark=term.look().dark;
@@ -71,7 +71,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       lastFrame=performance.now();
       try {
         earlier();
-        await paint(menu,data,client?.connected?message:"内核断开");
+        await paint(menu,data,client?.connected?message:"网关已断开，正在重连");
       } catch(e) {
         term.status("blocked",String(e).slice(0,100));
       } finally {
@@ -106,9 +106,18 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       view.periods=next.block==="chart"
         ? next.panes.map(p=>data.get(feedKey(p.layers[0]!.feed))!) : [];
       reset();
+      // 旧选区走翻页查询，实时订阅只从默认窗口开始。
+      for (const s of data.values()) s.from=Math.max(0,Math.floor(view.range.from));
+      const pick=found.pick;
+      if (pick && pick.id===id && next.block==="chart") {
+        const pane=next.panes.findIndex(p=>noteKey(p.layers[0]!.feed)===noteKey(pick.feed));
+        if (pane>=0) {
+          view.restore(pane,pick.span);
+          selection={feed:pick.feed,from:pick.span[0],to:pick.span[1],ready:Promise.resolve(true)};
+        }
+      }
     }
     for (const s of data.values()) {
-      if (!same) s.from=Math.max(0,Math.floor(view.range.from));
       void client!.call({do:"use",sub:s.sub,feed:s.feed,from:s.from}).catch(fail);
     }
     // 已有历史通常紧随菜单，避免在旧图前闪出一张空图。
@@ -159,13 +168,11 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
 
   let asking=false;
   async function ask() {
-    if (!view.pick || !client || menu?.block!=="chart" || asking) return;
-    const [from,to]=view.pick;
-    const feed=menu.panes[view.pane]!.layers[0]!.feed;
+    if (!view.pick || !selection || !client || menu?.block!=="chart" || asking) return;
+    const {feed,from,to,ready}=selection;
     asking=true;
     try {
-      if (selection && !await selection) return;
-      if (!selection) await client.call({do:"pick",feed,from,to});
+      if (!await ready) return;
       const ai=await client.call({do:"setting",key:"ai"});
       if (ai!=="codex" && ai!=="claude") throw Error("请先在开始页选择 AI");
       const {launch}=await import("../agent");
@@ -205,7 +212,8 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     if (m.kind==="up" && view.pick && view.pick!==before) {
       const [from,to]=view.pick;
       const feed=menu.panes[view.pane]!.layers[0]!.feed;
-      selection=client.call({do:"pick",feed,from,to}).catch(e=>{fail(e);return false;});
+      const ready=client.call({do:"pick",feed,from,to}).catch(e=>{fail(e);return false;});
+      selection={feed,from,to,ready};
     }
   });
   term.on("resize",()=>{

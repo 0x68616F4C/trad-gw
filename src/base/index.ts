@@ -58,3 +58,18 @@ export function cleanParams(spec: Record<string, ParamSpec>, given: Params): Par
     return [k, val];
   }));
 }
+
+// 只有标记和选区跨周期共享，行情订阅和存储仍用完整的 feedKey。
+export function noteKey(feed: Feed): string {
+  function strip({module, output, params: {period, ...params}, from}: Feed): Feed {
+    return {module, output, params, from: from &&
+      Object.fromEntries(Object.entries(from).map(([name, input]) => [name, strip(input)]))};
+  }
+  return feedKey(strip(feed));
+}
+
+export function sourcePeriod(feed: Feed): string | undefined {
+  const input = Object.values(feed.from ?? {})[0];
+  if (input) return sourcePeriod(input);
+  return typeof feed.params.period === "string" ? feed.params.period : undefined;
+}

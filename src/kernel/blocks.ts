@@ -34,7 +34,6 @@ type Use = {
   from: number;
   handle?: ReturnType<Modules["hub"]["use"]>;
   unwatch?: () => void;
-  hadMarks?: boolean;
 };
 
 type Options = { store: Store; modules: Modules; desk: DeskCall; argv: string[] };
@@ -150,19 +149,15 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       try {
         const pending = batch(kind(look(u.feed).kind)!);
         const marks = notes.watch(u.feed, (items) => {
-          if (!items.length && !u.hadMarks) return;
-          u.hadMarks = items.length > 0;
           send({ do: "marks", feed: u.feed, items }, k + "marks");
         });
         u.unwatch = marks.drop;
         u.handle = modules.hub.use(who, u.feed, u.from, {
           past(items, covers) {
             send({ do: "past", sub, items, covers });
-            marks.update(items);
           },
           now(items) {
             send({ do: "now", sub, items: pending.add(items) }, k + "now", pending.clear);
-            marks.update(items);
           },
           state(state) {
             send({ do: "state", sub, state }, k + "state");

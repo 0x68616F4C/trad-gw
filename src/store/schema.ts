@@ -1,3 +1,6 @@
+// 表结构一改就加一，旧格式只拒绝不迁移。
+export const format = 6;
+
 export const schema = `
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
@@ -31,8 +34,9 @@ CREATE TABLE IF NOT EXISTS permit(name TEXT, host TEXT, at INTEGER, PRIMARY KEY(
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS block(id TEXT PRIMARY KEY, page TEXT, menu TEXT);
 CREATE TABLE IF NOT EXISTS pick(id TEXT PRIMARY KEY, feed TEXT, start INTEGER, end INTEGER);
-CREATE TABLE IF NOT EXISTS mark(id INTEGER PRIMARY KEY, feed TEXT, at INTEGER, text TEXT, session TEXT);
+CREATE TABLE IF NOT EXISTS mark(id INTEGER PRIMARY KEY, feed TEXT, at INTEGER, text TEXT, session TEXT, shown TEXT, family TEXT);
 CREATE TABLE IF NOT EXISTS idea(seq INTEGER PRIMARY KEY, name TEXT, at INTEGER, snapshot TEXT);
 CREATE TABLE IF NOT EXISTS event(seq INTEGER PRIMARY KEY, who TEXT, at INTEGER, action TEXT, machine INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS mark_family ON mark(family,at);
 CREATE INDEX IF NOT EXISTS event_age ON event(at) WHERE machine=1;
 `;

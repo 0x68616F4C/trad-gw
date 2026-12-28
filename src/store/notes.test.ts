@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { schema } from "./schema";
-
 import { expect, test } from "bun:test";
 import { openStore } from "./index";
 

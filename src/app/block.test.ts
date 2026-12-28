@@ -96,6 +96,15 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     expect(opens[1]!.argv.at(-1)).toContain(String(pick.span[0]));
     expect(opens[1]!.beside).toBe("pane");
     expect(opens[1]!.argv.join(" ")).toContain(home);
+    const hourly={...feed,params:{...feed.params,period:"1h"}};
+    const prev=frames.length;
+    await start.call({do:"show",block:shown.block,menu:{block:"chart",title:"小时",
+      panes:[{layers:[{as:"candles",feed:hourly}]}]}});
+    await wait(()=>frames.length>prev);
+    input.write("\r");
+    await wait(()=>opens.length===3);
+    expect(opens[2]!.argv.at(-1)).toContain(JSON.stringify({feed:pick.feed,from:pick.span[0],to:pick.span[1]}));
+    expect((await start.call({do:"find"})).pick).toEqual(pick);
     const before=frames.length;
     await start.call({do:"show",block:shown.block,menu:{block:"book",title:"盘口",
       feed:{module:"fake",output:"book",params:{symbol:"A"}}}});

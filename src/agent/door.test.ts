@@ -62,6 +62,13 @@ test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃�
     const menu={block:"table",title:"成交量",feed};
     expect(await use("show",{menu})).toContain("块 1");
     expect(await use("find",{})).toContain("成交量");
+    const at=Date.parse("2026-01-01T00:00Z");
+    for (const [known,close] of [[90000,1.81],[61000,1.63]] as const)
+      kernel.store.add(feed,1,[{at,known:at+known,v:{open:1,high:2,low:1,close,volume:0}}]);
+    const saved=await use("query",{feed,from:"2026-01-01T00:00Z",to:"2026-01-01T00:01Z",save:true});
+    const lines=(await Bun.file(saved.match(/\/tmp\/[^\n]+?\.csv/)![0]).text()).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain(",1.63,");
     await desk.call({do:"seen",where:"test",here:false});
     expect(await use("show",{block:"1",menu})).toContain("菜单已换，但这块现在不在窗口里");
     expect(await use("mark",{feed,at:"2026-01-01T00:00Z",text:"收 {close}"})).toContain("已标记");
@@ -100,7 +107,7 @@ test("真客户端收到换版通知和握手错误时给不同指引",async()=>
       expect(code).toBe(0);
       const r=JSON.parse(out).result;
       expect(r.isError).toBeTrue();
-      expect(r.content[0].text).toContain(restart?"正在换版，请等待":"门没连上，请停止");
+      expect(r.content[0].text).toContain(restart?"正在换版，请等待":"网关连接中断，请停止");
     } finally {
       server.stop(true);
       rmSync(home,{recursive:true,force:true});

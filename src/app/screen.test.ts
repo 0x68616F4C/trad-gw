@@ -5,7 +5,7 @@ import { feedKey } from "../base";
 import { dark, draw, light, layers } from "../draw";
 import type { Menu } from "../menu";
 import { openTerm } from "../term";
-import { screen } from "./screen";
+import { screen, status } from "./screen";
 import { Series } from "./series";
 import { View } from "./view";
 
@@ -114,4 +114,16 @@ test("同一时间副图标记的引线只出现在自己的格子里",async()=>
       panes:feeds.map(feed=>({layers:[{as:"candles",feed}]}))},data,"");
     expect([...panes]).toEqual([1]);
   } finally {term.close()}
+});
+
+test("状态点明出错层，恢复后清掉提示",()=>{
+  const s=new Series({module:"demo",output:"v",params:{}},{kind:"value@1",params:{},live:"socket"},1);
+  s.state={is:"error",last:null};
+  expect(status([s],"",()=>"成交量").text).toBe("成交量数据有误，请让 AI 检查模块");
+  s.state={is:"off",last:null};
+  expect(status([s],"",()=>"均线").text).toBe("均线已停，请到“已有行情”启用");
+  s.state={is:"down",last:new Date(2026,1,1,14,32).getTime()};
+  expect(status([s],"",()=>"盘口").text).toBe("盘口断开，正在重连，停在 14:32");
+  s.state={is:"live",last:null};
+  expect(status([s],"",()=>"盘口").text).toBe("实时");
 });

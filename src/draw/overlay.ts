@@ -19,13 +19,17 @@ export function header(g: Context, s: Pick<Scene, "theme" | "state" | "title">, 
   const tone = state.tone;
   g.font = font.label;
   const msg = state.text || { live: "实时", stale: "已停更", off: "已断开", filling: "补收中" }[tone];
-  const size = Math.min(w * 0.52, g.measureText(msg).width + 1);
+  const measured = g.measureText(msg).width + 1;
+  const warning = tone === "stale" || tone === "off";
+  const alone = warning && measured + 62 + g.measureText(s.title).width > w;
+  const size = Math.min(warning ? Math.max(1, w - 48) : w * 0.52, measured);
   g.fillStyle = tone === "live" && msg !== "历史" ? c.up : tone === "filling" || tone === "stale" ? c.gold : c.muted;
   g.beginPath();
   g.arc(w - size - 26, 22, 3.5, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = tone === "live" ? c.muted : c.ink;
   g.fillText(msg, w - size - 16, 22, size);
+  if (alone) return;
   g.font = font.title;
   g.fillStyle = c.ink;
   g.fillText(s.title, 16, 22, Math.max(1, w - size - 62));
@@ -84,6 +88,11 @@ export function legend(
   }
 }
 
+export function markColumns(p: Rect, count: number) {
+  const rows = Math.max(1, Math.floor((p.h - 32) / 32));
+  return Math.min(count, Math.max(1, Math.floor(p.w / 125), Math.ceil(count / rows)));
+}
+
 export function marks(g: Context, s: Scene, p: Rect, main: Series, series: Series[], y: (v: number) => number) {
   const { theme: c } = s;
   g.font = font.label;
@@ -96,29 +105,27 @@ export function marks(g: Context, s: Scene, p: Rect, main: Series, series: Serie
     if (!item || !source.covers.some(([a, b]) => a <= m.at && m.at < b)) continue;
     const px = source.center(m.at),
       py = y(source.brush.point(item, source.turnover).high) - 5;
-    const w = Math.min((p.w - 20) / Math.min(3, s.marks.length), 240, g.measureText(m.text).width + 20);
-    let cx = Math.min(p.x + p.w - w / 2, Math.max(p.x + w / 2, px));
-    let cy = p.y + 49;
-    const prev = boxes.at(-1);
-    if (prev) cx = Math.max(cx, prev.cx + (w + prev.w) / 2 + 10);
-    boxes.push({ cx, cy, w, text: m.text, px, py });
+    boxes.push({ cx: px, cy: p.y + 49, w: g.measureText(m.text).width + 20, text: m.text, px, py });
   }
-  // 相邻标记均分让出的空间，引线按时间顺序展开。
-  for (let i = boxes.length - 1; i >= 0; i--) {
-    const b = boxes[i]!,
-      next = boxes[i + 1];
-    const limit = next ? next.cx - next.w / 2 - 10 : p.x + p.w;
-    b.cx = Math.min(b.cx, limit - b.w / 2);
-    if (b.cx < p.x + b.w / 2) {
-      b.cx = p.x + b.w / 2;
-      b.cy += 32;
+  // 每行先按时间排开，再从右边界倒推，给落在同一根上的标记留出间距。
+  const cols = markColumns(p, boxes.length);
+  const gap = Math.min(10, p.w / (cols || 1) / 6);
+  for (let i = 0; i < boxes.length; i += cols) {
+    const row = boxes.slice(i, i + cols);
+    let left = p.x;
+    for (const b of row) {
+      b.w = Math.min((p.w + gap) / row.length - gap, 240, b.w);
+      b.cy += 32 * (i / cols);
+      b.cx = Math.max(left + b.w / 2, b.px);
+      left = b.cx + b.w / 2 + gap;
     }
-  }
-  if (boxes.length) {
-    const first = boxes[0]!,
-      last = boxes.at(-1)!;
-    const shift = Math.min(first.cx - p.x - first.w / 2, (last.cx - last.px) / 2);
-    if (shift > 0) for (const b of boxes) b.cx -= shift;
+    let right = p.x + p.w;
+    for (const b of row.toReversed()) {
+      b.cx = Math.min(b.cx, right - b.w / 2);
+      right = b.cx - b.w / 2 - gap;
+    }
+    const shift = Math.min(right + gap - p.x, (row.at(-1)!.cx - row.at(-1)!.px) / 2);
+    if (shift > 0) for (const b of row) b.cx -= shift;
   }
   g.lineWidth = width.hair;
   g.strokeStyle = g.fillStyle = c.blue;

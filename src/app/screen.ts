@@ -12,17 +12,17 @@ export function geometry(term:Term) {
   return {w,h,ratio:Math.max(1,Math.round(cell.h/18))};
 }
 
-function clock(t:number) {
-  return new Date(t).toTimeString().slice(0,8);
-}
-
-function status(all:Series[],message:string,list:boolean): Scene["state"] {
+export function status(all:Series[],message:string,label:(s:Series)=>string): Scene["state"] {
+  if (message) return {tone:"stale",text:message};
   const stopped=all.find(s=>["down","off","error"].includes(s.state.is));
-  if (stopped || message) {
-    const t=(stopped??all[0])?.items.at(-1)?.known ?? stopped?.state.last;
-    const is=stopped?.state.is;
-    const reason=message || (is==="error"?"数据出错":is==="off"?"已停止":"行情断开");
-    return {tone:"stale",text:reason+(t==null?"":(list?" · 停在 ":" · ")+clock(t))};
+  if (stopped) {
+    const name=Array.from(label(stopped)).slice(0,8).join("");
+    const {is,why,last}=stopped.state;
+    if (is==="off" || /请先启用模块|上游已停止/.test(why??""))
+      return {tone:"stale",text:name+"已停，请到“已有行情”启用"};
+    if (is==="error") return {tone:"stale",text:name+"数据有误，请让 AI 检查模块"};
+    const t=stopped.items.at(-1)?.known ?? last;
+    return {tone:"stale",text:name+"断开，正在重连"+(t==null?"":"，停在 "+new Date(t).toTimeString().slice(0,5))};
   }
   if (all.some(s=>s.state.is==="filling")) return {tone:"filling",text:"补收中"};
   return {tone:"live",text:all.every(s=>!s.out.live && !s.feed.from)?"历史":"实时"};
@@ -39,7 +39,15 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
     const theme=term.look().dark ? night : day;
     const all=[...data.values()];
     const resolve=(s:Series)=>units(s.feed,name=>modules.get(name));
-    const state=status(all,message,menu.block!=="chart");
+    const state=status(all,message,s=>{
+      if (menu.block==="book") return "盘口";
+      if (menu.block==="chart") {
+        const layer=menu.panes.flatMap(p=>p.layers).find(l=>data.get(feedKey(l.feed))===s);
+        if (layer?.as==="volume") return "成交量";
+        if (layer?.as==="candles") return s.out.title ?? "K 线";
+      }
+      return caption(s.feed,s.out,modules.get(s.feed.module));
+    });
     if (!canvas || canvas.width!==w || height!==h) {
       if (pixels?.buffer instanceof ArrayBuffer) pixels.buffer.transfer(0);
       pixels=undefined;
@@ -78,7 +86,7 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
       ctx.fillStyle=theme.ink;
       ctx.font='14px Arial, "PingFang SC", sans-serif';
       ctx.textAlign="left";
-      ctx.fillText("请拉大窗口查看 "+menu.title,8,Math.min(h/ratio,24),Math.max(1,w/ratio-16));
+      ctx.fillText(state.tone==="stale"?state.text:"请拉大窗口查看 "+menu.title,8,Math.min(h/ratio,24),Math.max(1,w/ratio-16));
       return present();
     }
     if (menu.block!=="chart") {

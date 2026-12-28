@@ -28,8 +28,8 @@ export function status(state: State, last:number|null, feed:Feed, out?:Output, k
   const name = {off:"没在收",error:"出错",down:"已断线",live:collecting?"在收":"查询前没在收",filling:"正在补"}[state.is];
   const k = out && kind(out.kind);
   const width = spanMs(String(feed.params.period)) ?? 0;
-  const stale = k && last !== null && Date.now() - (known ?? last+width) > k.staleMs;
-  return [name,state.why,stale?"已过期":"",last===null?"暂无数据":"最新 "+local(last)].filter(Boolean).join("，");
+  const stale = k && !k.rare && last !== null && Date.now() - (known ?? last+width) > k.staleMs;
+  return [name,state.why,stale?"已过期":"",last===null?"暂无数据":(k?.rare?"最后一条 ":"最新 ")+local(last)].filter(Boolean).join("，");
 }
 
 export function find(f:Found, where?:string) {

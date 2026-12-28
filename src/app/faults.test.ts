@@ -27,9 +27,15 @@ test("行情断开时画灰色旧图，时间用最后一条行情的已知时�
     s.state={is:"down",last:at,why:"连接中断，将自动重试"};
     const stale=await frame();
     expect(stale.state.tone).toBe("stale");
-    expect(stale.state.text).toContain(new Date(known).toTimeString().slice(0,8));
+    expect(stale.state.text).toContain("K 线断开，正在重连，停在 "+new Date(known).toTimeString().slice(0,5));
     expect(stale.panes[0]?.layers[0]?.items).toEqual(s.items);
     s.state={is:"filling",last:at};
     expect((await frame()).state.tone).toBe("filling");
+    s.state={is:"live",last:at};
+    for (const [delay,close] of [[90000,104],[61000,102]] as const)
+      s.add([{at,known:at+delay,v:{open:100,high:105,low:99,close,volume:17}}]);
+    const live=await frame();
+    expect(live.state.text).toBe("实时");
+    expect(live.panes[0]!.layers[0]!.items.map(x=>x.v.close)).toEqual([102]);
   } finally {draw.mockRestore();term.close();}
 });

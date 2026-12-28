@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { type Feed, feedKey, feedOf, type Span } from "../base/index";
+import { type Feed, feedKey, noteKey, feedOf, type Span } from "../base/index";
 
 type Mark = { feed: Feed; at: number; text: string; session: string };
 type Pick = { feed: Feed; span: Span };
@@ -31,11 +31,11 @@ export function notes(db: Database, now: () => number) {
     return db.query<{ id: string; feed: string; start: number; end: number }, []>("SELECT * FROM pick ORDER BY id")
       .all().map((r) => ({ id: r.id, feed: feedOf(r.feed), span: [r.start, r.end] as Span }));
   }
-  function lastPick() {
+  function lastPick(id?: string) {
     // pick 用 REPLACE，每次选择都会拿到新的行号。
-    const r = db.query<{ id: string; feed: string; start: number; end: number }, []>(
-      "SELECT * FROM pick ORDER BY rowid DESC LIMIT 1",
-    ).get();
+    const r = db.query<{ id: string; feed: string; start: number; end: number }, [string|null]>(
+      "SELECT * FROM pick WHERE ?1 IS NULL OR id=?1 ORDER BY rowid DESC LIMIT 1",
+    ).get(id ?? null);
     return r ? { id: r.id, feed: feedOf(r.feed), span: [r.start, r.end] as Span } : null;
   }
   function sessions() {
@@ -44,10 +44,17 @@ export function notes(db: Database, now: () => number) {
     ).all();
   }
   function forget(session: string) {
-    db.query("DELETE FROM mark WHERE session=?").run(session);
+    const rows = db.query<{family:string}, [string]>("DELETE FROM mark WHERE session=? RETURNING family").all(session);
+    return new Set(rows.map(r => r.family));
   }
-  function mark({ feed, at, text, session }: Mark) {
-    db.query("INSERT INTO mark(feed,at,text,session) VALUES(?,?,?,?)").run(feedKey(feed), at, text, session);
+  function mark({ feed, at, text, session }: Mark, shown = text) {
+    db.query("INSERT INTO mark(feed,at,text,session,shown,family) VALUES(?,?,?,?,?,?)")
+      .run(feedKey(feed), at, text, session, shown, noteKey(feed));
+  }
+  function related(key: string) {
+    return db.query<{feed:string; at:number; text:string; session:string}, [string]>(
+      "SELECT feed,at,shown AS text,session FROM mark WHERE family=? ORDER BY at,id",
+    ).all(key).map(r => ({...r, feed:feedOf(r.feed)}));
   }
   function marks(feed: Feed) {
     return db.query<{ id: number; at: number; text: string; session: string }, [string]>(
@@ -76,5 +83,5 @@ export function notes(db: Database, now: () => number) {
       WHERE ?1 = '' OR substr(action, 1, length(?1)) = ?1
       ORDER BY seq DESC LIMIT ?2`).all(prefix, limit ?? -1).reverse();
   }
-  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, sessions, forget, idea, ideas, event, events };
+  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, related, sessions, forget, idea, ideas, event, events };
 }

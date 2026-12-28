@@ -95,7 +95,7 @@ test("无握手、半行、坏 JSON、超长行、不读回复都不能拖住其
   } finally { for (const p of peers) p.destroy(); }
 });
 
-test("开图、选区、修订标记、离开满三十秒停连，回来补缺", async () => {
+test("开图、选区、修订收盘不改标记、离开满三十秒停连，回来补缺", async () => {
   const {guest, messages, arrivals, store, fake, desk, kernel, step} = setup();
   await guest("desk");
   const a = await guest("agent");
@@ -127,8 +127,14 @@ test("开图、选区、修订标记、离开满三十秒停连，回来补缺",
   const text = "{open} {high} {low} {close} {change}";
   await a.call({do:"mark",feed:bars,at,text});
   expect(store.marks(bars)[0]?.text).toBe(text);
+  const marked=()=>messages.findLast(x=>x.do==="marks")?.items[0]?.text;
+  await until(()=>!!marked());
+  const original=marked();
   fake.send(JSON.stringify(["candles","A",end+6000,"1m",[at,100,108,99,105,1],true]));
-  await until(()=>messages.some(x=>x.do==="marks" && x.items[0]?.text==="100 108 99 105 5%"));
+  fake.send(JSON.stringify(["candles","A",end+1000,"1m",[at,100,108,99,102,1],true]));
+  await until(()=>messages.some(x=>x.do==="now" && x.items.some(r=>r.at===at && r.v.close===102)));
+  expect((await a.call({do:"query",feed:bars,from:at,to:end})).items[0]?.v.close).toBe(102);
+  expect(marked()).toBe(original);
   desk.place(where,false);
   await until(()=>kernel.modules.hub.list().every(x=>!x.who.length));
   await until(()=>messages.some(x=>x.do==="seen" && !x.here));
@@ -252,7 +258,7 @@ test("换版时块重连，恢复 more 的范围，不重放标记写入", async
   try {
     await until(()=>block.connected && block.build==="second" && messages.some(x=>x.do==="past" && x.items.length>=5));
     const down=messages.flatMap(x=>x.do==="state" && x.state.is==="down" &&
-      x.state.why==="内核断开，正在重连" ? [x.sub] : []);
+      x.state.why==="网关已断开，正在重连" ? [x.sub] : []);
     expect(down).toEqual(["persist","another"]);
     expect(next.store.marks(bars)).toHaveLength(1);
     expect(next.store.marks(bars)[0]?.session).toBe("a");
@@ -314,10 +320,10 @@ test("后加标记只查对应毫秒，实时更新不重查、不重发相同�
     return query(who, feed, span);
   };
   await start.call({ do: "mark", feed: bars, at, text: "{close}" });
-  await until(() => messages.some(x => x.do === "marks" && x.items[0]?.text !== "—"));
-  const marks = store.marks;
+  await until(() => messages.some(x => x.do === "marks" && x.items.length && x.items[0]?.text !== "—"));
+  const marks = store.related;
   let reads = 0;
-  store.marks = feed => {
+  store.related = feed => {
     reads++;
     return marks(feed);
   };

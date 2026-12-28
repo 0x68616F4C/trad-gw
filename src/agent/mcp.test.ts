@@ -37,8 +37,22 @@ test("只读不可绕过",async()=>{
 });
 test("门不回答，40 秒提前返回，45 秒前结束",async()=>{
   const times:number[]=[];
-  const answer = await call("draft",{name:"m"},{ask:()=>new Promise(()=>{}),
+  const answer = await call("write",{name:"m",code:"x",manifest:{}},{ask:()=>new Promise(()=>{}),
     delay:(fn,ms)=>{times.push(ms); return setTimeout(fn,1)}});
   expect(times[0]).toBe(40000);
   expect(answer.content[0]?.text).toContain("还在查，用 draft 看结果");
+});
+test("查询超时只提示缩短时段",async()=>{
+  const r=await call("query",{feed:{module:"m",output:"k",params:{}}},{
+    ask:()=>new Promise(()=>{}),delay:fn=>setTimeout(fn,1)});
+  expect(r.content[0]!.text).toContain("缩短时段");
+  expect(r.content[0]!.text).not.toContain("draft");
+});
+
+test("已连接后中断会自动重连，查询遇到内核超时提示缩短时段",async()=>{
+  for(const [why,tip] of [["内核连接已断开","网关连接中断，正在自动重连"],["查询超时","缩短时段"]] as const){
+    const r=await call("query",{feed:{module:"m",output:"k",params:{}}},{ask:async()=>{throw Error(why)}});
+    expect(r.content[0]!.text).toContain(tip);
+    expect(r.content[0]!.text).not.toContain("draft");
+  }
 });

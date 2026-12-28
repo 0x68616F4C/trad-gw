@@ -163,7 +163,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       const lost=connected && !closed;
       connected=false;
       if (lost) for (const sub of uses.keys()) {
-        options.on?.({do:"state",sub,state:{is:"down",last:null,why:"内核断开，正在重连"}});
+        options.on?.({do:"state",sub,state:{is:"down",last:null,why:"网关已断开，正在重连"}});
       }
       for (const p of waiting.values()) {
         clearTimeout(p.timer);
