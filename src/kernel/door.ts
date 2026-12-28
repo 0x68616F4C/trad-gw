@@ -86,7 +86,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       const op=authorize(h!,x.do);
       const name=()=>word(x.name,"name");
       switch(op) {
-        case "find": return {modules:modules.list(),sessions:store.sessions(),feeds:modules.hub.list(),blocks:blocks.list(),pick:blocks.notes.latest()};
+        case "find": return {modules:modules.list(),sessions:store.sessions(),feeds:modules.hub.list(),blocks:blocks.list(h!.as==="agent" ? who : undefined),pick:blocks.notes.latest()};
         case "draft": return modules.draft(name());
         case "query": return await modules.hub.query(who,blocks.feed(x.feed),span(x));
         case "propose": {

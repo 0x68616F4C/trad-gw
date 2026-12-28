@@ -23,3 +23,18 @@ test("正式供需层收到 Date.now 原函数，日志满 5 MB 只保留一份�
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("启动时只清理超过一天的网关导出文件",async()=>{
+  const {mkdirSync,utimesSync}=await import("node:fs");
+  const home=mkdtempSync("/tmp/gw-export-");
+  const dir=home+"/tmp/";
+  try {
+    mkdirSync(dir);
+    const old=dir+crypto.randomUUID()+".csv", recent=dir+crypto.randomUUID()+".txt", other=dir+"自存.csv";
+    for(const path of [old,recent,other]) writeFileSync(path,"内容");
+    for(const path of [old,other]) utimesSync(path,1,1);
+    const k=openKernel({home,build:"test"});
+    try {expect([old,recent,other].map(existsSync)).toEqual([false,true,true]);}
+    finally {await k.close();}
+  } finally {rmSync(home,{recursive:true,force:true});}
+});

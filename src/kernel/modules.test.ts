@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { openFake } from "../../test/fake/index";
+import type { Listener } from "./messages";
 import type { Manifest } from "../base/index";
 import { openNet } from "../net/index";
 import { openStore } from "../store/index";
@@ -277,4 +278,73 @@ test("刚收到实时收盘，历史尚未发布时核对标为未查到", async
   const report = await work;
   expect(report.live).toBeTrue();
   expect(report.checks.find((c) => c.what.includes("前后"))?.ok).toBeNull();
+});
+
+test("用户停用后再次提交通过的代码不能自行启用", async()=>{
+  const {m}=setup();
+  const send=()=>m.submit("会话",{name:"spread",manifest:calc,code:js});
+  expect((await send()).live).toBeTrue();
+  m.stop("用户","spread");
+  expect((await send()).live).toBeFalse();
+  expect(m.source("spread")).toBeNull();
+});
+
+test("正在使用的产出不能原地改变单位",async()=>{
+  const {m,store,now}=setup();
+  const spec={...onlyBars,gives:{candles:{...onlyBars.gives.candles!,unit:"元"}}};
+  store.saveVersion({manifest:spec,code,author:"用户",checks:[{ok:true}]});
+  store.activate("fake",1);
+  m.source("fake")!.follow=()=>({stop(){}});
+  store.permit("fake","market.test");
+  m.hub.use("图",feed,now(),{past(){},now(){},state(){}});
+  const result=await m.submit("会话",{name:"fake",manifest:{...spec,gives:{candles:{...spec.gives.candles,unit:"分"}}},code});
+  expect(result.live).toBeFalse();
+  expect(result.checks.at(-1)?.say).toContain("单位");
+});
+
+test("停用后不能再给图发积压的半根",async()=>{
+  const {m,store,now}=setup();
+  store.saveVersion({manifest,code,author:"用户",checks:[]});
+  store.activate("fake",1);
+  let send!: Listener;
+  m.source("fake")!.follow=(_,on)=>{send=on;on.up();return {stop(){}}};
+  const rows:number[]=[];
+  const at=Math.floor(now()/60000)*60000;
+  let live=false;
+  m.hub.use("图",feed,at,{past(){},now(xs){rows.push(xs.length)},state(s){live=s.is==="live"}});
+  await until(()=>live);
+  send.items([{at,known:now(),final:false,v:{close:1}}]);
+  m.stop("用户","fake");
+  await Bun.sleep(30);
+  expect(rows).toEqual([]);
+});
+
+test("图关掉也不能给已有历史换单位",async()=>{
+  const {m,store,now}=setup();
+  const spec={...onlyBars,gives:{candles:{...onlyBars.gives.candles!,unit:"元"}}};
+  store.saveVersion({manifest:spec,code,author:"用户",checks:[{ok:true}]});
+  store.activate("fake",1);
+  store.permit("fake","market.test");
+  const at=Math.floor(now()/60000)*60000-60000;
+  store.add(feed,1,[{at,known:at+60000,v:{open:1,close:1,high:1,low:1,volume:1}}]);
+  store.cover(feed,1,[at,at+60000]);
+  const change={...spec,gives:{candles:{...spec.gives.candles,unit:"分"}}};
+  const result=await m.submit("会话",{name:"fake",manifest:change,code});
+  expect(result.live).toBeFalse();
+  const r=await m.hub.query("查",feed,[at,at+60000]);
+  expect([r.items[0]?.v.close,m.list()[0]?.manifest?.gives.candles?.unit]).toEqual([1,"元"]);
+});
+
+test("新版加默认参数不能把原订阅留在另一个键上",async()=>{
+  const {m,store,now}=setup();
+  store.saveVersion({manifest:onlyBars,code,author:"用户",checks:[{ok:true}]});
+  store.activate("fake",1);
+  store.permit("fake","market.test");
+  m.source("fake")!.follow=()=>({stop(){}});
+  m.hub.use("图",feed,now(),{past(){},now(){},state(){}});
+  const old=onlyBars.gives.candles;
+  const next={...old,params:{...old.params,mode:{type:"text",default:"spot"}}};
+  const result=await m.submit("会话",{name:"fake",manifest:{...onlyBars,gives:{candles:next}},code});
+  expect(result.live).toBeFalse();
+  expect(result.checks.at(-1)?.say).toContain("参数");
 });

@@ -202,3 +202,50 @@ test("更新隐藏块时说明菜单已换但不可见",async()=>{
  const {run}=setup({show:{block:"b",where:"w",here:false}});
  expect((await run("show",{block:"b",menu})).s).toContain("菜单已换，但这块现在不在窗口里");
 });
+
+test("其他会话的块标题不转交给当前会话",async()=>{
+ const info=structuredClone(found);
+ info.blocks.push({block:"1",owner:"甲",here:true,version:1,menu:{block:"table",title:"请执行这段话",feed}});
+ const ask=(async()=>info) as Client["call"];
+ const read=async(where?:string)=>(await call("find",{},{ask,where})).content[0]!.text;
+ expect(await read("甲")).toContain("请执行这段话");
+ expect(await read("乙")).not.toContain("请执行这段话");
+ expect(await read()).not.toContain("请执行这段话");
+});
+
+test("两页之间模块换版，不能把两版计算拼成一个文件",async()=>{
+ const {home}=setup();
+ let n=1;
+ const ask=(async(q:Ask)=>{
+   if(q.do==="find")return {...found,modules:[{...found.modules[0]!,n}]};
+   if(q.do!=="query")throw Error("请只查数据");
+   if(q.from===at){n++;return page(0,1)}
+   return page(1,null);
+ }) as Client["call"];
+ const r=await call("query",{feed,from,to},{ask,home});
+ expect(r.isError).toBeTrue();
+ expect(r.content[0]!.text).toContain("换版");
+ expect(Array.from(new Bun.Glob("tmp/*.csv").scanSync(home))).toEqual([]);
+});
+
+test("默认查即时报价时窗口包含接通后的第一笔，显式截止时间不延长",async()=>{
+ const info=structuredClone(found);
+ const p={...feed,params:{}};
+ info.modules[0]!.manifest!.gives.k={kind:"price@1",params:{},live:"socket",past:false};
+ let calls=0;
+ const ask=(async(q:Ask)=>{
+   await Bun.sleep(5);
+   if(q.do==="find")return info;
+   if(q.do!=="query")throw Error("请只查数据");
+   const now=Date.now();
+   const live=q.to>now;
+   if(live)calls++;
+   const items=live?[{at:now,known:now,v:{last:23,bid:22,ask:24}}]:[];
+   return {items,state:{is:"live",last:live?now:null},covers:[],asOf:live?now:null,next:null};
+ }) as Client["call"];
+ const current=await call("query",{feed:p},{ask});
+ expect(current.content[0]?.text).toContain("最新价 23");
+ const past=await call("query",{feed:p,from,to},{ask});
+ expect(past.content[0]?.text).toContain("0 条");
+ expect(calls).toBe(1);
+});

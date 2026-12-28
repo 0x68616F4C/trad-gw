@@ -1,36 +1,43 @@
 import type { Store } from "../store/index";
 
 type Write = (why: string) => void;
-type Entry = { key: string; why: string; count: number; due: number; notify?: Write };
+type Entry = { count: number; due: number; notify?: Write };
 
 export function issues(store: Store, now: () => number, wake: (at: number) => void) {
-  const pending = new Map<string, Entry>();
+  const pending = new Map<string, Map<string, Entry>>();
 
   function flush(all = false) {
-    for (const [id, item] of pending) {
-      if (!all && item.due > now()) {
-        wake(item.due);
-        continue;
+    for (const [key, reasons] of pending) {
+      for (const [why, item] of reasons) {
+        if (!all && item.due > now()) {
+          wake(item.due);
+          continue;
+        }
+        reasons.delete(why);
+        const message = why + "（一分钟内 " + item.count + " 条）";
+        if (!all && item.notify) item.notify(key + " " + message);
+        else store.event(key, message);
       }
-      pending.delete(id);
-      const message = item.why + "（一分钟内 " + item.count + " 条）";
-      if (!all && item.notify) item.notify(item.key + " " + message);
-      else store.event(item.key, message);
+      if (!reasons.size) pending.delete(key);
     }
   }
 
   function add(key: string, reason: string, notify?: Write) {
-    const why = reason.replace(/^第\s*\d+\s*条[：:]\s*/, "");
-    const id = JSON.stringify([key, why]);
-    const prev = pending.get(id);
-    if (prev && prev.due <= now()) flush();
-    const item = pending.get(id);
+    let why = reason.replace(/^第\s*\d+\s*条[：:]\s*/, "").slice(0, 1024);
+    let reasons = pending.get(key);
+    if (reasons && reasons.size >= 16 && !reasons.has(why)) why = "其他坏行";
+    if ((reasons?.get(why)?.due ?? Infinity) <= now()) {
+      flush();
+      reasons = pending.get(key);
+    }
+    if (!reasons) pending.set(key, reasons = new Map());
+    const item = reasons.get(why);
     if (item) {
       item.count++;
       item.notify ??= notify;
     } else {
       const due = now() + 60000;
-      pending.set(id, { key, why, count: 1, due, notify });
+      reasons.set(why, { count: 1, due, notify });
       wake(due);
     }
   }

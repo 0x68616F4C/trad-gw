@@ -11,6 +11,10 @@ export type { State } from "./slot";
 type Options = { store: Store; source(module: string): Source | null; now(): number };
 export type Hub = ReturnType<typeof openHub>;
 
+export function depends(feed: Feed, name: string): boolean {
+  return feed.module === name || Object.values(feed.from ?? {}).some((input) => depends(input, name));
+}
+
 export function openHub({ store, source, now }: Options) {
   const slots = new Map<string, Slot>();
   let closed = false;
@@ -78,6 +82,7 @@ export function openHub({ store, source, now }: Options) {
   function changed(module: string) {
     const src = source(module);
     for (const s of slots.values()) {
+      if (s.readers.size && depends(s.feed, module)) s.invalidate();
       if (s.feed.module !== module) continue;
       try {
         if (src) s.change(src);
@@ -110,9 +115,9 @@ export function openHub({ store, source, now }: Options) {
   const ctx: Context = { store, now, slots, get, wake: wake.at, flush: flush.at, bad: bad.add };
   function close() {
     closed = true;
+    for (const s of slots.values()) s.stop();
     wake.cancel();
     flush.cancel();
-    for (const s of slots.values()) s.stop();
     slots.clear();
     bad.flush(true);
   }

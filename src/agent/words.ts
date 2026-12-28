@@ -36,7 +36,7 @@ export function find(f:Found, where?:string) {
   return [
     ...f.feeds.map(x=>status(x.state,x.state.last,x.feed,output(f,x.feed))+" "+JSON.stringify(x.feed)+(x.always?" 一直收":"")),
     f.pick ? "选区 "+f.pick.span.map(local).join(" 至 ")+" "+JSON.stringify(f.pick.feed) : "无选区",
-    ...f.blocks.map(b=>"块 "+b.block+(b.here?" 可见":" 不可见")+(where && b.beside===where?" 本会话旁":"")+" "+JSON.stringify(b.menu)),
+    ...f.blocks.map(b=>"块 "+b.block+(b.here?" 可见":" 不可见")+(where && b.beside===where?" 本会话旁":"")+" "+JSON.stringify(where && b.owner===where ? b.menu : {...b.menu,title:undefined})),
     ...f.modules.map(m=>[m.name,m.live?"已上线":"未上线",m.manifest?.title,
       m.manifest?.needs?"输入 "+JSON.stringify(m.manifest.needs):"",
       ...Object.entries(m.manifest?.gives??{}).map(([key,v])=>key+" "+v.kind+" "+(v.unit??"")+" params="+JSON.stringify(v.params)),

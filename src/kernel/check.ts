@@ -5,6 +5,7 @@ import { identity, type Kind, kind, spanOf } from "../kinds/index";
 import type { Net } from "../net/index";
 import { confirmPast, openSource, type Source } from "./source";
 import { record } from "./messages";
+import { align as edge } from "./history";
 import { validate } from "./permit";
 
 export type Check = { what: string; ok: boolean | null; say: string };
@@ -21,11 +22,6 @@ type Options = {
 type Tape = { packets: Packet[]; bytes: number; seen: boolean };
 type Packet = { text: string; now: number; epoch: number };
 const show = (v: unknown) => JSON.stringify(v)?.slice(0, 400);
-
-function edge(feed: Feed, time: number, width: number) {
-  const offset = String(feed.params.period).endsWith("w") ? 4 * 86400000 : 0;
-  return Math.floor((time - offset) / width) * width + offset;
-}
 
 function functions(m: Manifest) {
   if (m.needs) return ["calc"];

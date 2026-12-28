@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { appendFileSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, renameSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gatewayHome, gatewayArgv } from "../door";
 import { openNet, type Net } from "../net";
@@ -21,6 +21,19 @@ function log(home:string,message:string) {
       renameSync(path,path+".1");
     appendFileSync(path,text,{mode:0o600});
   } catch { /* 日志目录不可写也要释放锁。 */ }
+}
+
+function cleanExports(home:string) {
+  const dir=join(home,"tmp");
+  try {
+    if(!lstatSync(dir,{throwIfNoEntry:false})?.isDirectory()) return;
+    const cutoff=Date.now()-86400000;
+    for(const name of readdirSync(dir)) {
+      if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(csv|txt)$/.test(name)) continue;
+      const path=join(dir,name), file=lstatSync(path,{throwIfNoEntry:false});
+      if(file?.isFile() && file.mtimeMs<=cutoff) rmSync(path,{force:true});
+    }
+  } catch(e) { log(home,"清理导出文件失败 "+String(e)); }
 }
 
 export class Running extends Error {}
@@ -45,6 +58,7 @@ export function openKernel(o:Options) {
   let store:Store|undefined, net:Net|undefined, modules:Modules|undefined;
   let door:ReturnType<typeof openDoor>|undefined, closing=false;
   let idle=Infinity;
+  let cleanup:ReturnType<typeof setInterval>|undefined;
   const timer=alarm(now,()=>{
     if (idle===Infinity || closing) return;
     if (now()<idle) timer.at(idle);
@@ -58,6 +72,7 @@ export function openKernel(o:Options) {
   async function close(next?:string) {
     if(closing) return done.promise;
     closing=true;
+    clearInterval(cleanup);
     timer.cancel();
     try {
       door?.close(next);
@@ -82,6 +97,9 @@ export function openKernel(o:Options) {
     door=openDoor({store,modules,argv:o.argv??gatewayArgv(),build:o.build,path:join(home,"gw.sock"),
       count,replace:next=>{void close(next);}});
     count(0);
+    cleanExports(home);
+    cleanup=setInterval(()=>cleanExports(home),3600000);
+    cleanup.unref();
     log(home,`启动 ${process.pid} 版本 ${o.build}`);
     return {store,modules,close,gone:done.promise};
   } catch(e) {

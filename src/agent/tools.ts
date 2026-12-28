@@ -1,5 +1,6 @@
 import { cleanParams, feedKey, feedOf, spanMs } from "../base";
 import { row, word, strings, bool, type Client, type Row } from "../door";
+import { kind, spanOf } from "../kinds";
 import { checkMenu } from "../menu";
 import { guide } from "./prompts";
 import { download } from "./download";
@@ -58,7 +59,9 @@ async function run(name:string, args:unknown, ctx:Context, signal:AbortSignal) {
       const from=start??to-10*(spanMs(String(f.params.period))??60000);
       signal.throwIfAborted();
       const collecting=!!prior && prior.state.is!=="off";
-      return download(ctx,f,out,[from,to],csv,collecting,signal,started);
+      const type=kind(out.kind);
+      const latest=a.to===undefined && out.live && type && !spanOf(type,f.params);
+      return download(ctx,f,out,found,[from,latest ? Number.MAX_SAFE_INTEGER : to],csv,collecting,signal,started);
     }
     case "draft": {
       const r=await ask({do:"draft",name:module()});

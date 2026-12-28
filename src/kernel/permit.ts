@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { cleanParams, type Manifest, type Output, type Params, type ParamSpec } from "../base/index";
+import { cleanParams, type Feed, type Manifest, type Output, type Params, type ParamSpec } from "../base/index";
 import { kind, spanOf } from "../kinds/index";
 import type { Store } from "../store/index";
 
@@ -145,4 +145,30 @@ export function validate(name: string, x: unknown, allowed: ReadonlySet<string>)
   object(x.gives, "gives");
   if (!Object.keys(x.gives).length) throw Error("gives 请至少声明一种产出");
   for (const [key, v] of Object.entries(x.gives)) output(v, "gives." + key, !!x.needs);
+}
+
+export function compatible(current: Manifest | undefined, manifest: Manifest, slots: { feed: Feed }[]) {
+  // 已落盘的值不带单位，关掉最后一块图后也不能重新解释它。
+  if (current?.goes && manifest.goes) for (const [key, out] of Object.entries(manifest.gives)) {
+    if (!Object.hasOwn(current.gives, key)) continue;
+    const old = current.gives[key]!;
+    if (old.unit !== out.unit || old.kind !== out.kind) throw Error(`${key} 请保留历史种类和单位，或改用新产出名`);
+  }
+  const inputs = Object.entries(current?.needs ?? {});
+  for (const { feed } of slots) {
+    if (feed.module !== manifest.name) continue;
+    const out = manifest.gives[feed.output];
+    const old = current?.gives[feed.output];
+    if (!Object.hasOwn(manifest.gives, feed.output) || !out || (old && old.kind !== out.kind)) {
+      throw Error(`${feed.output} 仍在使用，请保留原产出和种类，或先取消订阅`);
+    }
+    if (old && old.unit !== out.unit) throw Error(`${feed.output} 仍在使用，请保留原单位或改用新产出名`);
+    if (inputs.length !== Object.keys(manifest.needs ?? {}).length ||
+        inputs.some(([key, need]) => manifest.needs?.[key]?.kind !== need.kind)) {
+      throw Error(`${feed.output} 仍在使用，请保留 needs 的输入名和种类，或先取消订阅`);
+    }
+    const params = cleanParams(out.params, feed.params);
+    if (Object.keys(params).length !== Object.keys(feed.params).length)
+      throw Error(`${feed.output} 仍在使用，新增参数会改变订阅，请保留原参数或改用新产出名`);
+  }
 }

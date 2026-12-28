@@ -1,10 +1,11 @@
+import { depends } from "./hub";
 import { cleanParams, feedOf, type Feed, type Item } from "../base";
 import { kind, spanOf, identity, type Kind } from "../kinds";
 import { checkMenu } from "../menu";
 import type { Store } from "../store";
 import { id, number, word, type Block, type Hello, type Id, type Open, type Push, type Row } from "../door";
 import type { Modules } from "./modules";
-import { order } from "./history";
+import { mergeItems, order } from "./history";
 import { openNotes } from "./notes";
 
 type DeskCall = (
@@ -17,12 +18,7 @@ export function batch(type: Kind) {
   const limit = type.keep === "now" ? 1 : typeof type.keep === "number" ? type.keep : Infinity;
   return {
     add(items: Item[]) {
-      for (const item of items) {
-        const key = identity(type, item);
-        const old = pending.get(key);
-        if (old && item.final === false && (old.final !== false || old.known > item.known)) continue;
-        pending.set(key, item);
-      }
+      mergeItems(type, pending, items);
       const rows = [...pending.values()].sort(order);
       for (let i = 0; i < rows.length - limit; i++) pending.delete(identity(type, rows[i]!));
       return rows.length > limit ? rows.slice(-limit) : rows;
@@ -41,14 +37,12 @@ type Use = {
   hadMarks?: boolean;
 };
 
-function depends(feed: Feed, name: string): boolean {
-  return feed.module === name || Object.values(feed.from ?? {}).some((input) => depends(input, name));
-}
 type Options = { store: Store; modules: Modules; desk: DeskCall; argv: string[] };
 
 export function openBlocks({ store, modules, desk, argv }: Options) {
   const notes = openNotes(store, modules.hub);
-  const blocks = new Map<string, Block>();
+  type Saved = Block & { editor?: string };
+  const blocks = new Map<string, Saved>();
   const views = new Set<ReturnType<typeof attach>>();
   const hidden = new Set<string>();
   let last = Number(store.setting("lastBlock") ?? 0);
@@ -89,7 +83,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
     look(f, [], allowStopped);
     return f;
   }
-  function save(b: Block) {
+  function save(b: Saved) {
     blocks.set(b.block, b);
     store.block(b.block, "blocks", b);
   }
@@ -121,8 +115,8 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
     const block = old?.block ?? String(++last);
     if (!old) store.setting("lastBlock", block);
     const prior = [...blocks.values()].reverse().find((b) => b.owner === who && b.here && b.where);
-    const b: Block = { block, menu, owner: who, beside: prior?.where ?? who, version: 1, here: true };
-    if (old) Object.assign(b, old, { menu, version: old.version + 1 });
+    const b: Saved = { block, menu, editor: who, owner: who, beside: prior?.where ?? who, version: 1, here: true };
+    if (old) Object.assign(b, old, { menu, editor: who, version: old.version + 1 });
     save(b);
     store.idea("block:" + block, { menu, picks: [], marks: [], lines: ["", "", ""] });
     if (!old?.where) {
@@ -262,7 +256,11 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
     notes,
     desk,
     get,
-    list: () => [...blocks.values()],
+    list: (agent?: string) => [...blocks.values()].map(({ editor, ...b }) => {
+      if (agent && (editor ?? (b.version === 1 ? b.owner : undefined)) !== agent)
+        b.menu = { ...b.menu, title: "其他会话的块" };
+      return b;
+    }),
     seen(where: string, on: boolean) {
       if (on) hidden.delete(where);
       else hidden.add(where);

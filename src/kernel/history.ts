@@ -1,5 +1,5 @@
 import type { Feed, Item, Span } from "../base/index";
-import { kind, spanOf } from "../kinds/index";
+import { identity, kind, spanOf, type Kind } from "../kinds/index";
 import type { Source } from "./source";
 
 export const pageSize = 5000;
@@ -10,6 +10,15 @@ export function pageEnd(items: Item[], left = pageSize) {
   if (next === undefined) return null;
   if (left === pageSize && items[0]?.at === next) throw Error(`同一毫秒 ${next} 超过 5000 条，请先按时间聚合再查`);
   return next;
+}
+
+export function mergeItems(type: Kind, pending: Map<string, Item>, items: Item[]) {
+  for (const item of items) {
+    const key = identity(type, item);
+    const old = pending.get(key);
+    if (old && item.final === false && (old.final !== false || old.known > item.known)) continue;
+    pending.set(key, item);
+  }
 }
 
 export function order(a: Item, b: Item) {
@@ -124,4 +133,15 @@ export async function fillEvents(
     }
   }
   return null;
+}
+
+export function* chunks(gaps: Span[], width: number, earliest: () => number) {
+  for (const [lo, hi] of gaps) {
+    let start = lo;
+    while ((start = Math.max(start, earliest())) < hi) {
+      const end = width ? Math.min(start + width * 3000, hi) : hi;
+      yield [start, end] as Span;
+      start = end;
+    }
+  }
 }

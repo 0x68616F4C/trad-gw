@@ -206,3 +206,10 @@ test("同线最后一个订阅离开才清记忆，五秒内复用也从空记�
   expect(fake.opens).toBe(1);
   expect(c.errors[0]).toContain("次数1");
 });
+
+test("暂收也不准把未来时间当成最新行情",async()=>{
+  const {src}=start(code.replace("return items;", "return [{...items[0],known:now+60000,final:false}];"));
+  const r=await src.past(feed,[0,5*m]);
+  expect(r.items).toEqual([]);
+  expect(r.bad[0]).toContain("known");
+});

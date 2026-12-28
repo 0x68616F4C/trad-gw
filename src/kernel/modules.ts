@@ -1,10 +1,10 @@
-import { cleanParams, type Manifest } from "../base/index";
+import type { Manifest } from "../base/index";
 import { kind, spanOf } from "../kinds/index";
 import type { Net } from "../net/index";
 import type { Store } from "../store/index";
 import { type Check, check, match, type Report } from "./check";
 import { openHub } from "./hub";
-import { type Approver, proposals, validate } from "./permit";
+import { type Approver, compatible, proposals, validate } from "./permit";
 import { openSource, type Source } from "./source";
 
 export type { Approver, Report };
@@ -162,25 +162,12 @@ export function openModules({ store, net, approve, now }: Options) {
     validate(name, manifest, allowed(name));
     const active = store.active(name);
     const current = running.get(name)?.version.manifest ??
-      (active ? versions(name).find((v) => v.ver === active)?.manifest : undefined);
-    const inputs = Object.entries(current?.needs ?? {});
-    for (const { feed } of hub.list()) {
-      if (feed.module !== name) continue;
-      const out = manifest.gives[feed.output];
-      const old = current?.gives[feed.output];
-      if (!Object.hasOwn(manifest.gives, feed.output) || !out || (old && old.kind !== out.kind)) {
-        throw Error(`${feed.output} 仍在使用，请保留原产出和种类，或先取消订阅`);
-      }
-      if (inputs.length !== Object.keys(manifest.needs ?? {}).length ||
-          inputs.some(([key, need]) => manifest.needs?.[key]?.kind !== need.kind)) {
-        throw Error(`${feed.output} 仍在使用，请保留 needs 的输入名和种类，或先取消订阅`);
-      }
-      cleanParams(out.params, feed.params);
-    }
+      (active ? store.manifest(name, active) : undefined);
+    compatible(current, manifest, hub.list());
   }
   function start(who: string, name: string) {
     const n = store.active(name);
-    ready(name, versions(name).find((v) => v.ver === n)?.manifest);
+    ready(name, n ? store.manifest(name, n) : undefined);
     if (stopped.has(name)) change(who, name, true);
   }
   function stop(who: string, name: string) {
@@ -220,7 +207,9 @@ export function openModules({ store, net, approve, now }: Options) {
             report.checks.push({ what: "上线", ok: false, say: String(e) });
           }
         }
-        if (report.ok && manual.has(name)) {
+        if (report.ok && stopped.has(name)) {
+          report.checks.push({ what: "上线", ok: null, say: "模块已停用，请用户在开始页选择版本并启用" });
+        } else if (report.ok && manual.has(name)) {
           report.checks.push({ what: "上线", ok: null, say: "检查期间已切换或停用，保留手动选择" });
         }
         // 清单本身不合法的草稿也要留住，不能交给 source。
@@ -228,7 +217,7 @@ export function openModules({ store, net, approve, now }: Options) {
         store.saveVersion({ manifest: saved, code, author: who, checks: report.checks });
         names.add(name);
         event(who, name, "提交 " + n);
-        if (report.ok && !manual.has(name) && !closing.signal.aborted) {
+        if (report.ok && !stopped.has(name) && !manual.has(name) && !closing.signal.aborted) {
           store.activate(name, n);
           change(who, name, true);
           report.live = true;

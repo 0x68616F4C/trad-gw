@@ -111,6 +111,10 @@ export abstract class Slot {
     return this.read(span);
   }
 
+  invalidate() {
+    this.queries.clear();
+  }
+
   async query(who: string, span: Span, plan: Plan) {
     const reader = { who };
     this.readers.add(reader);
@@ -119,7 +123,12 @@ export abstract class Slot {
     try {
       let work = this.queries.get(key);
       if (!work) {
-        work = this.lookup(span, plan).finally(() => this.queries.delete(key));
+        work = this.lookup(span, plan).then(result => {
+          if (this.queries.get(key) !== work) throw Error("数据源已切换，请重新查询");
+          return result;
+        }).finally(() => {
+          if (this.queries.get(key) === work) this.queries.delete(key);
+        });
         this.queries.set(key, work);
       }
       return await work;
@@ -153,13 +162,19 @@ export abstract class Slot {
   }
 
   deliver() {
+    const batches = new Map<string, [Item[], Span[]]>();
     for (const c of this.clients) {
       if (c.from >= c.until) continue;
       const range: Span = [c.from, c.until];
-      const rows = this.read(range);
+      const key = range.join();
+      let batch = batches.get(key);
+      if (!batch) {
+        batch = [this.read(range), this.covers(range)];
+        batches.set(key, batch);
+      }
       c.until = c.from;
-      for (const x of rows) c.pending.delete(identity(this.type, x));
-      c.on.past(rows, this.covers(range));
+      if (c.pending.size) for (const x of batch[0]) c.pending.delete(identity(this.type, x));
+      c.on.past(...batch);
     }
   }
 
@@ -248,9 +263,19 @@ export abstract class Slot {
     this.ctx.wake(this.idle);
   }
 
+  reset() {
+    this.state = { is: "off", last: null };
+    for (const c of this.clients) {
+      c.pending.clear();
+      c.until = Infinity;
+    }
+  }
+
   stop() {
+    this.invalidate();
     this.generation++;
     this.disconnect();
+    this.reset();
     this.update("off");
     if (!this.wanted) this.ctx.slots.delete(this.key);
   }

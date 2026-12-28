@@ -306,3 +306,14 @@ test("最近一批只在接通和重连时取，左翻、查询和空批都不�
   expect(calls.slice(4)).toEqual([200, 5200, 15200].map(t => [end + 120, end + t]));
   expect(store.gaps(feed, [end + 120, end + 15200])).toEqual([]);
 });
+
+test("同一份坏行每条原因不同也不能逐条写事件",async()=>{
+  const {issues}=await import("./issues");
+  const {store}=start();
+  const queue=issues(store,()=>end,()=>{});
+  for(let i=0;i<1000;i++)queue.add("行情","异常字段"+i);
+  queue.flush(true);
+  const events=store.events();
+  expect(events.length).toBeLessThan(100);
+  expect(events.reduce((n,e)=>n+Number(e.action.match(/内 (\d+) 条/)?.[1]),0)).toBe(1000);
+});

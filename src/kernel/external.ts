@@ -1,15 +1,12 @@
 import type { Item, Span } from "../base/index";
-import { identity } from "../kinds/index";
-import { closedSpan, confirmPast, fillEvents, pageEnd, pageSize, recent, retryable, runs } from "./history";
+import { chunks, closedSpan, confirmPast, fillEvents, mergeItems, pageEnd, pageSize, recent, retryable, runs } from "./history";
 import { grouped } from "./issues";
 import { Slot, type Client } from "./slot";
 import type { Source } from "./source";
 
-type Watch = ReturnType<Source["follow"]>;
-
 export class External extends Slot {
-  private follow?: Watch;
-  private candidate?: { src: Source; watch: Watch; due: number };
+  private follow?: ReturnType<Source["follow"]>;
+  private candidate?: { src: Source; watch: ReturnType<Source["follow"]>; due: number };
   private current?: Item;
   private saved = -Infinity;
   private buffer = new Map<string, Item>();
@@ -24,7 +21,7 @@ export class External extends Slot {
     let next = pageEnd(cached);
     if (next !== null) span = [span[0], next];
     const edge = this.edge();
-    const current = !!this.p.out.live && span[0] <= edge && edge < span[1];
+    const current = !!this.src.version.manifest.gives[this.feed.output]?.live && span[0] <= edge && edge < span[1];
     const fresh = current && !this.follow;
     if (fresh) this.start(false, span[0]);
     const done = Promise.withResolvers<void>();
@@ -104,26 +101,26 @@ export class External extends Slot {
       return true;
     });
     if (this.type.keep !== "now" || this.always) {
-      if (finals.length) {
-        const count = store.add(this.feed, by, finals);
-        if (!count && !history && items.length === 1) return;
-      }
+      if (finals.length && !store.add(this.feed, by, finals) && !history && items.length === 1) return;
       if (history && (!this.width || this.past === "recent")) store.cover(this.feed, by, history);
       else for (const span of runs(finals, this.width)) store.cover(this.feed, by, span);
     }
     if (quiet) return;
-    for (const x of items) {
-      if (this.current && (this.current.at > x.at || (x.final === false && this.current.known > x.known))) continue;
-      this.current = x.final === false || this.type.keep === "now" ? x : undefined;
-    }
+    let last = this.state.last ?? -Infinity;
+    items = items.filter(x => {
+      if (x.final === false && (x.at < last || (x.at === last &&
+          (!this.current || this.current.at !== x.at || this.current.known > x.known)))) return false;
+      if (x.at >= last) {
+        last = x.at;
+        this.current = x.final === false || this.type.keep === "now" ? x : undefined;
+      }
+      return true;
+    });
     this.publish(items);
   }
 
   private receive(items: Item[]) {
-    if (this.state.is === "filling") {
-      for (const x of items) this.buffer.set(identity(this.type, x), x);
-      return;
-    }
+    if (this.state.is === "filling") return mergeItems(this.type, this.buffer, items);
     const prev = this.state.last;
     this.save(items);
     if (this.state.is !== "live" || !this.width || prev === null || this.past !== true) return;
@@ -160,17 +157,11 @@ export class External extends Slot {
       this.save(items, errors.length ? undefined : span, !!query);
     };
     if (query && !this.width) return fillEvents(src, this.feed, gaps, query.cached, save, query.ended);
-    for (const [lo, hi] of gaps) {
-      const size = this.width ? this.width * 3000 : hi - lo;
-      for (let start = lo; start < hi; start += size) {
-        const left = query ? start : Math.max(start, this.from);
-        const span: Span = [left, Math.min(start + size, hi)];
-        if (left >= span[1]) continue;
-        const result = await confirmPast(this.src, this.feed, span, now());
-        if (query ? query.ended() : gen !== this.generation) return;
-        save(result.items, span, result.bad);
-        for (const empty of result.empty) store.cover(this.feed, src.version.n, empty);
-      }
+    for (const span of chunks(gaps, this.width, () => query ? -Infinity : this.from)) {
+      const result = await confirmPast(src, this.feed, span, now());
+      if (query ? query.ended() : gen !== this.generation) return;
+      save(result.items, span, result.bad);
+      for (const empty of result.empty) store.cover(this.feed, src.version.n, empty);
     }
   }
 
@@ -204,14 +195,17 @@ export class External extends Slot {
       }
     }
     this.filling = false;
-    if (this.buffer.size) {
-      this.save([...this.buffer.values()]);
-      this.buffer.clear();
-    }
+    this.drain();
     this.deliver();
     if (failure) this.update("error", failure, Number.isFinite(this.retry) ? this.retry : undefined);
     else this.update("live");
     this.ctx.flush(Date.now());
+  }
+
+  private drain() {
+    if (!this.buffer.size) return;
+    this.save([...this.buffer.values()]);
+    this.buffer.clear();
   }
 
   private cancel() {
@@ -219,7 +213,7 @@ export class External extends Slot {
     this.filling = false;
     this.retry = Infinity;
     this.recentFrom = undefined;
-    this.buffer.clear();
+    this.drain();
   }
 
   private connect(src: Source, fresh = false, queryFrom = Infinity) {
@@ -233,6 +227,7 @@ export class External extends Slot {
       down: (why, retry) => {
         if (this.src !== src) return;
         this.cancel();
+        this.deliver();
         this.update("down", why, retry);
       },
       items: (items) => {
@@ -242,7 +237,7 @@ export class External extends Slot {
           this.follow = this.candidate.watch;
           this.candidate = undefined;
           this.src = src;
-          for (const x of items) this.buffer.set(identity(this.type, x), x);
+          mergeItems(this.type, this.buffer, items);
           void this.fill();
         } else if (this.src === src) this.receive(items);
       }
@@ -264,15 +259,20 @@ export class External extends Slot {
   change(src: Source) {
     this.candidate?.watch.stop(true);
     this.candidate = undefined;
-    if (this.state.is === "off" || !this.follow || !this.p.out.live) {
+    const rollback = src.version.n < this.src.version.n;
+    const live = (s: Source) => s.version.manifest.gives[this.feed.output]?.live;
+    if (rollback || !this.follow || !live(this.src) || !live(src)) {
       this.disconnect();
       this.src = src;
-      if (this.from !== Infinity || this.waiting.size) this.start(true);
+      if (rollback) this.reset();
+      if (this.from !== Infinity || this.waiting.size) this.start(!rollback);
     } else if (src !== this.src) this.connect(src);
   }
 
   disconnect() {
     this.cancel();
+    this.current = undefined;
+    this.saved = -Infinity;
     this.follow?.stop(true);
     this.follow = undefined;
     this.candidate?.watch.stop(true);

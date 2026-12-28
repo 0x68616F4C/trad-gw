@@ -44,7 +44,12 @@ function ordered(prev: Item, item: Item) {
   return Buffer.compare(Buffer.from(prev.id ?? ""), Buffer.from(item.id ?? "")) < 0;
 }
 
-export async function download(ctx: Context, feed: Feed, out: Output, [start,to]: Span,
+function versions(found: Result<"find">, feed: Feed): string {
+  const n = found.modules.find(m => m.name === feed.module)?.n;
+  return [n ?? "-", ...Object.values(feed.from ?? {}).map(f => versions(found, f))].join(",");
+}
+
+export async function download(ctx: Context, feed: Feed, out: Output, found: Result<"find">, [start,to]: Span,
   csv: boolean, collecting: boolean, signal: AbortSignal, started: number) {
   const k = kind(out.kind);
   if (!k) throw Error("种类不认识，请用 find 核对产出");
@@ -52,7 +57,7 @@ export async function download(ctx: Context, feed: Feed, out: Output, [start,to]
   const columns = ["at","known","final", ...(k.identity.includes("id") ? ["id"] : []), ...fields].join(",");
   const covered = coverage(start);
   let first: number | undefined, last: Item | undefined, state: State | undefined;
-  let count = 0, from = start;
+  let count = 0, from = start, paged = false;
   let buf = columns + "\r\n", path = "", fd: number | undefined;
 
   function flush() {
@@ -92,10 +97,13 @@ export async function download(ctx: Context, feed: Feed, out: Output, [start,to]
       signal.throwIfAborted();
       const page = await fetchPage();
       wake = undefined;
+      // 无周期的第一笔可能晚于发问，收到首页就固定本次下载的右端。
+      if (to === Number.MAX_SAFE_INTEGER) to = Date.now() + 1;
       if (page === null) break;
       const {items, covers, asOf, next} = page;
       if (next !== null && (!Number.isSafeInteger(next) || next <= from || next >= to))
         throw Error("下一页起点异常，请检查内核版本后重查");
+      if (next !== null) paged = true;
       const end = next ?? to;
       if (asOf !== (items.at(-1)?.at ?? null)) throw Error("最新时间与数据不符，请重查");
       if (!state || items.length || page.state.is !== "live") state = page.state;
@@ -121,6 +129,8 @@ export async function download(ctx: Context, feed: Feed, out: Output, [start,to]
       if (next !== null || csv || fd !== undefined) flush();
     }
 
+    if (paged && versions(found, feed) !== versions(await ctx.ask({do:"find"}), feed))
+      throw Error("下载期间模块换版，请重新查询整段数据");
     const info = state ? status(state, last?.at ?? null, feed, out, last?.known, collecting) : "";
     const more = from < to
       ? `到 ${local(from)} 为止，共 ${count} 条，后面的还没下载，用 from=${local(from)} 再问一次接着来，to=${local(to)}`

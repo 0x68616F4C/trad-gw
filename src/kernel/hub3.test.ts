@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { Feed, Manifest, Span } from "../base/index";
 import type { Listener } from "./messages";
 import { bars, book, cleanup, end, m, manifest, sink, start, until } from "./hub.fixture";
@@ -244,4 +244,140 @@ test("无周期补缺后计算也按新边界分页", async () => {
   expect(size).toBe(5000);
   expect(r.next).toBe(5000);
   expect(r.covers).toEqual([[0,5000]]);
+});
+
+test("补历史期间先收盘后迟到暂收，图和库都保留收盘", async () => {
+  const {hub, store, wire, step} = market();
+  const view = sink();
+  hub.use("图", bars, end, view);
+  step(m);
+  const final = {at:end, known:end+m, v:{close:7}};
+  wire().items([final]);
+  wire().items([{at:end, known:end+1, v:{close:2}, final:false}]);
+  await until(()=>view.states.at(-1)?.is==="live");
+  expect(view.rows).toEqual([final]);
+  expect(store.read(bars,[end,end+m])).toEqual([final]);
+});
+
+test("乱序暂收不能让正在看的图回退，收盘后也不能重开", async () => {
+  const {hub, wire, step} = market();
+  const view=sink();
+  hub.use("图",bars,end,view);
+  await until(()=>view.states.at(-1)?.is==="live");
+  step(10);
+  const old={at:end, known:end+1, v:{close:2}, final:false};
+  wire().items([{...old,known:end+10,v:{close:5}}]);
+  wire().items([old]);
+  await until(()=>view.rows.length>0);
+  expect(view.rows.at(-1)?.v.close).toBe(5);
+  step(m);
+  wire().items([{at:end, known:end+m,v:{close:7}}]);
+  wire().items([old]);
+  await until(()=>view.rows.length>1);
+  expect(view.rows.at(-1)?.v.close).toBe(7);
+});
+
+test("切换计算版本后不交付迟到的旧计算，新查询也不复用它", async () => {
+  const {hub, install, sizes}=market();
+  const wait=Promise.withResolvers<void>();
+  const first=install(spec);
+  first.calc=async()=>{sizes.push(1);await wait.promise;return [{at:0,known:m,v:{value:1}}]};
+  const old=hub.query("甲",sum,[0,m]).catch(e=>String(e));
+  await until(()=>sizes.length>0);
+  const second=install(spec);
+  second.calc=async()=>[{at:0,known:m,v:{value:2}}];
+  hub.changed("sum");
+  const fresh=hub.query("乙",sum,[0,m]);
+  wait.resolve();
+  expect((await fresh).items[0]?.v.value).toBe(2);
+  expect(await old).toMatch(/切换/);
+});
+
+test("八块图同时要同一段三千根，放行时只读一次", async () => {
+  const {hub, store}=market(3000*m);
+  const read=store.read;
+  let scans=0;
+  store.read=(...args)=>{
+    const rows=read(...args);
+    if(rows.length===3000) scans++;
+    return rows;
+  };
+  const views=Array.from({length:8},()=>sink());
+  views.forEach((v,i)=>hub.use(String(i),bars,0,v));
+  await until(()=>views.every(v=>v.rows.length===3000));
+  expect(scans).toBe(1);
+});
+
+test("停用期间迟到的历史查询不再入库",async()=>{
+  const {hub,src,calls,store}=market();
+  const wait=Promise.withResolvers<void>(), past=src.past;
+  src.past=async(...args)=>{const r=await past(...args);await wait.promise;return r};
+  const result=hub.query("查",bars,[0,m]);
+  await until(()=>calls.length>0);
+  hub.close();
+  wait.resolve();
+  await expect(result).rejects.toThrow(/切换/);
+  expect(store.read(bars,[0,m])).toEqual([]);
+});
+
+test("上游换版也作废正在跑的计算查询", async()=>{
+  const {hub,install}=market();
+  const wait=Promise.withResolvers<void>(), entered=Promise.withResolvers<void>();
+  install(spec).calc=async()=>{entered.resolve();await wait.promise;return [{at:0,known:m,v:{value:1}}]};
+  const result=hub.query("查",sum,[0,m]);
+  await entered.promise;
+  install();
+  hub.changed("fake");
+  wait.resolve();
+  await expect(result).rejects.toThrow(/切换/);
+});
+
+test("断线时不能清掉补取期间已收到的不可补成交",async()=>{
+  const {hub,wire,store}=market();
+  const feed={...book,output:"trades"};
+  const view=sink();
+  hub.use("图",feed,end,view);
+  const trade={at:end,known:end,id:"a",v:{price:1,size:1,side:"buy"}};
+  wire().items([trade]);
+  wire().down("断线",end+1000);
+  wire().up();
+  await until(()=>view.states.at(-1)?.is==="live");
+  expect(store.read(feed,[end,end+1])).toEqual([trade]);
+  expect(view.rows).toEqual([trade]);
+});
+
+test("退回时已收起的高版本不再接收，图重新拿可见的历史",async()=>{
+  const {hub,store,install,src,select}=market();
+  const high=install();
+  let stopped=false;
+  high.follow=(_,on)=>{on.up();return {stop(){stopped=true}}};
+  for(const version of [src,high]){
+    const n=version.version.n;
+    store.add(bars,n,[{at:end-m,known:end,v:{close:n}}]);
+    store.cover(bars,n,[end-m,end]);
+  }
+  const view=sink();
+  hub.use("图",bars,end-m,view);
+  await until(()=>view.states.at(-1)?.is==="live");
+  expect(view.rows.at(-1)?.v.close).toBe(high.version.n);
+  store.hide("fake",high.version.n);
+  select(src);
+  hub.changed("fake");
+  await Bun.sleep(20);
+  expect(stopped).toBeTrue();
+  expect(view.rows.at(-1)?.v.close).toBe(src.version.n);
+});
+
+test("补取中关内核不留下放行定时器", async()=>{
+  const {hub,wire,store}=market();
+  store.add(bars,1,[{at:end-m,known:end,v:{close:1}}]);
+  store.cover(bars,1,[end-m,end]);
+  hub.use("图",bars,end-m,sink());
+  wire().items([{at:end,known:end,final:false,v:{close:1}}]);
+  const timer=spyOn(globalThis,"setTimeout");
+  const cancel=spyOn(globalThis,"clearTimeout");
+  try {
+    hub.close();
+    for(const {value} of timer.mock.results)expect(cancel).toHaveBeenCalledWith(value);
+  } finally {timer.mockRestore();cancel.mockRestore()}
 });

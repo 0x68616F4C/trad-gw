@@ -137,7 +137,7 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
       try {
         const item = valid(row, feed, version);
         if (item.at < from || item.at >= to) throw Error(`请只给 [${from}, ${to}) 内的数据`);
-        if (item.final !== false && item.known > now()) throw Error("尚未走完，请标 final:false");
+        if (item.known > now()) throw Error("known 晚于现在，请核对时间，尚未走完请标 final:false");
         items.push(item);
       } catch (e) {
         bad.push(`第 ${i + 1} 条：${e}`);

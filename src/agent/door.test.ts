@@ -1,12 +1,14 @@
 import { expect,test } from "bun:test";
 import { mkdtempSync,rmSync } from "node:fs";
-import { fakeDesk } from "../desk";
+import { fakeDesk, positionEnv } from "../desk";
 import { connect, gatewayArgv, type Client } from "../door";
 import { openKernel } from "../kernel";
 
 test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃半行",async()=>{
   const home=mkdtempSync("/tmp/gw-agent-door-");
-  const env={...process.env,GW_HOME:home,GW_BUILD:"agent",TZ:"Asia/Kuala_Lumpur"};
+  // 多次启动的 MCP 代表同一会话，不能依靠运行测试的终端碰巧提供位置。
+  const env={...process.env,GW_HOME:home,GW_BUILD:"agent",TZ:"Asia/Kuala_Lumpur",
+    [positionEnv[0]!]: "block:" + crypto.randomUUID()};
   const exec=gatewayArgv();
   // 在本进程起内核，免得它自动起的界面接法和测试的假接法抢位置。
   const kernel=openKernel({home,build:"agent"});

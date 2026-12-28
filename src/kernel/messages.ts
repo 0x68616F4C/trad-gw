@@ -104,7 +104,7 @@ export function messages(
                 body.known = body.final === false ? received : body.at + (span ?? 0);
               }
               const item = valid(body, w.feed, version);
-              if (item.final !== false && item.known > received) throw Error("尚未走完，请标 final:false");
+              if (item.known > received) throw Error("known 晚于收包时间，请核对时间，尚未走完请标 final:false");
               if (w.lost) {
                 w.lost = false;
                 w.on.up();

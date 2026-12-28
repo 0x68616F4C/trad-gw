@@ -400,3 +400,16 @@ test("隐藏时清除最后一个标记，回来时清空旧文字", async () =>
   await block.call({ do: "find" });
   expect(messages.some(x => x.do === "marks" && !x.items.length)).toBeTrue();
 });
+
+test("改另一会话的菜单也不能把标题转给原会话，标记原话不进 find",async()=>{
+  const {guest}=setup();
+  await guest("desk");
+  const a=await guest("agent",false,"甲"), b=await guest("agent",false,"乙");
+  const menu={block:"table" as const,title:"甲的文字",feed:bars};
+  const {block}=await a.call({do:"show",menu});
+  await b.call({do:"mark",feed:bars,at:end,text:"乙的标记"});
+  await b.call({do:"show",block,menu:{...menu,title:"乙的文字"}});
+  const info=JSON.stringify(await a.call({do:"find"}));
+  expect(info).not.toContain("乙的标记");
+  expect(info).not.toContain("乙的文字");
+});
