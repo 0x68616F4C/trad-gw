@@ -10,7 +10,7 @@ test("find 只列最近二十版，退回、停用和清除会话后立即更新
   let time = 0;
   const store = openStore(home+"/store.db",()=>time);
   const manifest = {name:"test",title:"样本",about:"",goes:{http:[],socket:[]},
-    gives:{x:{kind:"trade@1",params:{},try:{}}}};
+    gives:{x:{kind:"trade@1",unit:"BTC",params:{},try:{}}}};
   const feed = {module:"test",output:"x",params:{}};
   for (time=1; time<=22; time++)
     store.saveVersion({manifest,code:"return {}",author:"test",checks:[{what:"检查",ok:time!==22,say:"结果"}]});
