@@ -29,3 +29,18 @@ test("子进程拿到自己的位置，被杀后通知离开", async () => {
 test("接法声明转交给会话的位置变量", () => {
   expect(fakeDesk().env).toEqual(["GW_FAKE_BLOCK"]);
 });
+
+test("后台仍在，接法重连重报后台", async()=>{
+  const desk=fakeDesk();
+  const id=await desk.open({argv:["/bin/sleep","30"],label:"图"});
+  const changes:boolean[][]=[];
+  try {
+    desk.place(id,true,false);
+    const stop=desk.watch((_,here,visible)=>changes.push([here,visible]),async()=>new Map([[id,true]]));
+    await Bun.sleep(5);
+    desk.place(id,false);
+    desk.place(id,true);
+    stop();
+    expect(changes).toEqual([[true,false],[false,false],[true,true]]);
+  } finally {await desk.close(id);}
+});

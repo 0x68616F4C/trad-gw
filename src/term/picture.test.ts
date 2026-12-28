@@ -75,3 +75,27 @@ test("本机取图失败，重发同一帧并继续直传", async () => {
   expect(sent[3]).toContain("t=d");
   pic.close();
 });
+
+test("切走时取消待确认的图，迟到的失败不重发，回来首帧整张发送",async()=>{
+  const sent:string[]=[];
+  const pic=pictures(s=>sent.push(s));
+  const probe=pic.probe();
+  unlinkSync(path(sent[0]!));
+  pic.reply(ack(sent[0]!));
+  await probe;
+  const area={...at,frame:{},changes:[]};
+  const first=pic.show(randomBytes(16),2,2,area);
+  pic.cancel();
+  pic.reply(ack(sent[1]!).replace("OK","ENOENT"));
+  await first;
+  expect(sent.length).toBe(2);
+  expect(existsSync(path(sent[1]!))).toBeFalse();
+  const next=pic.show(randomBytes(16),2,2,area);
+  expect(sent[2]).toContain("a=T");
+  expect(ack(sent[2]!.split("a=T")[1]!)).not.toBe(ack(sent[1]!));
+  pic.reply(ack(sent[1]!));
+  await Promise.resolve();
+  expect(existsSync(path(sent[2]!))).toBeTrue();
+  pic.close();
+  await next;
+});

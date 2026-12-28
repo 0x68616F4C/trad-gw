@@ -281,10 +281,10 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 `src/door` 是两头共用的：消息的类型、客人那一头的连接。内核那一头在 `src/kernel/door.ts`。一行一条 JSON，本机 socket 文件，权限 600，放在 `GW_HOME`（默认 `~/.gateway`）里。
 
 - 客人先说 `hello { as: "block" | "agent" | "desk" | "start"; build; where?; block?; read? }`，内核答 `welcome { build }`。
-- 其余是一问一答 `{ id, do, … } → { id, ok } | { id, err }`，加上内核主动推的（`menu` `past` `now` `state` `marks` `open` `close` `front`），见 arch.md 第 7 节。
+- 其余是一问一答 `{ id, do, … } → { id, ok } | { id, err }`，加上内核主动推的（`seen` `menu` `past` `now` `state` `marks` `open` `close` `front`），见 arch.md 第 7 节。
 - 什么身份能做什么，写成一张表。`agent` 带 `read` 的只能看。没有任何身份能批准、退回，除了 `start`（用户自己在“开始”页里点）；批准一律走 Approver。
 - 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。
-- 块不在窗口里（接法说的）就不给它数据、也不算有人在用；回来了接着给。
+- 块不在窗口里（接法说的）就不给它数据、也不算有人在用，最后一人离开后仍等 30 秒再停。还在但看不见时照常收，暂停画图和终端输出。
 - 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核填，存的是原话加位置，显示时现填。
 
 内核的一生，`src/kernel/main.ts`：
@@ -305,6 +305,7 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 // src/term：把终端当成一块屏幕
 openTerm(o?: { input?; output?; env? }): Promise<Term>
 type Term = {
+  pause(on: boolean): void;   // 暂停输出时取消在途图片，恢复后首帧整张发送
   size(): { cols; rows; w; h; cell: { w; h } };      // w、h 是真的像素
   look(): { dark: boolean; bg: string; fg: string };
   on(what: "resize" | "look" | "key" | "mouse" | "paste" | "close", f): () => void;
@@ -328,13 +329,15 @@ type Desk = {
   open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
-  watch(f: (where: string, here: boolean) => void, baseline?: () => Promise<Map<string, boolean>>): () => void;
+  watch(f: (where: string, here: boolean, visible: boolean) => void, baseline?: () => Promise<Map<string, boolean>>): () => void;
   badge(where: string, s: "blocked" | "none", msg?: string): Promise<void>;
   here(env: Record<string, string | undefined>): string | null;     // 我在哪一格
 };
 ```
 
-接法启动和事件流重连时先用 `find` 取块的位置和可见性，首份快照只报已知位置的差异，此后只报变化。快照失败不报。
+接法启动和事件流重连时先用 `find` 取块的位置和 `here`。首份快照只报已知位置的差异，假定在的块都看得见，因此一直在后台的也要重报。此后只报变化，疑似消失再取一次快照确认。快照失败、事件流或接法断开时保留在不在，恢复可见。
+
+Rex 的 `session.view` 里，所有窗口的块都在，只有 `active_window_id` 指向的窗口看得见。找不到当前窗口时按全部看得见处理。假界面用 `place(id, here, visible = here)` 模拟。
 
 一份接法管整台 Rex，不是管一个会话：用户在哪个会话里开的图都算。`open` 开在 `beside` 所在的那个会话。
 
@@ -368,7 +371,7 @@ menuGuide(): string            // 讲给 AI 听的说明，从 src/draw 的层�
 | `open` | block、start | 请界面开一格：argv、放在谁旁边。会话就是这样开的，内核不知道那是什么程序 |
 | `rollback` `stop` `start` `forget` | start | 退回、停、开、清掉某个会话的标记 |
 | `setting` | block、start | 存取几个设置：用哪家 AI、主题 |
-| `seen` | desk | 哪一格在、哪一格不在 |
+| `seen` | desk | `{ where, here, visible }`，内核向块推 `seen { here, visible }`。只存是否在（here），是否看得见（visible）只放内存 |
 
 `find` 的每个模块有 `versions: { n, ok, at, live }[]`，最近 20 版，新版在前。ok 表示检查通过且未收起，live 表示正在用。顶层 `sessions: { session, marks }[]` 只列还有标记的会话，最近标记的在前。AI 的文字摘要不展开这两项。
 
@@ -406,6 +409,6 @@ src/agent/launch.ts     怎么开一个 Claude Code 或 Codex：找得到吗、�
 
 选项来自 `src/app/starters/*.json`：每家交易所一份，写明中文名、去哪几个域名、有哪些币、模块叫什么。
 
-**图块**：滚轮缩放（以鼠标为中心），横滚或按住空格拖是平移，拖一下是选一段，回车拿选中的那段去问，Esc 取消，`0` 回到最新。往左看到没有数据的地方，自动去补更早的。内核断了：停在最后一帧，写明断了，连上再接着画。
+**图块**：后台继续合入数据，不画、不写终端。切回时用当前尺寸、明暗和最新数据在 300 毫秒内完成首帧。滚轮缩放（以鼠标为中心），横滚或按住空格拖是平移，拖一下是选一段，回车拿选中的那段去问，Esc 取消，`0` 回到最新。往左看到没有数据的地方，自动去补更早的。内核断了：停在最后一帧，写明断了，连上再接着画。
 
 **打包**：`bun run build` 出一个文件 `dist/gw`，里面有画图库、指纹小程序、提示词、选项。必须带 `--no-compile-autoload-bunfig --no-compile-autoload-dotenv`。

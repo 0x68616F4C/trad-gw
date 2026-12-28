@@ -19,9 +19,10 @@ function direct(head:string, packed:Buffer, quiet:boolean) {
 }
 
 export function pictures(write:(s:string)=>void) {
-  const id=Math.floor(Math.random()*0x7ffffffe)+1;
-  const erase=start+`a=d,d=I,i=${id},q=2;`+end;
+  let id=Math.floor(Math.random()*0x7ffffffe)+1;
+  const erase=(image:number)=>start+`a=d,d=I,i=${image},q=2;`+end;
   let local=false, closed=false, used=false;
+  let displayed=id;
   let pending: ((ok:boolean)=>void)|undefined;
   let edits:boolean|undefined;
   let old:{frame:object; key:string}|undefined;
@@ -30,6 +31,7 @@ export function pictures(write:(s:string)=>void) {
   function send(packet:string,count:number,paths:string[],probe=false) {
     return new Promise<boolean>((resolve,reject)=>{
       const timer=setTimeout(()=>finish(false),probe?300:1500);
+      const token=id;
       let success=true;
       function finish(ok:boolean) {
         clearTimeout(timer);
@@ -43,7 +45,7 @@ export function pictures(write:(s:string)=>void) {
       }
       pending=ok=>{
         success &&=ok;
-        if (!--count || closed) finish(success);
+        if (!--count || closed || token!==id) finish(success);
       };
       try { write(packet); } catch(e) { reject(e); finish(false); }
     });
@@ -88,9 +90,16 @@ export function pictures(write:(s:string)=>void) {
       const m=/^i=(\d+)(?:,[^;]*)?;(.*)$/.exec(s);
       if (m && Number(m[1])===(used?id:id+1)) pending?.(m[2]==="OK");
     },
+    cancel() {
+      // 旧图的确认可能晚于下一张图，不能让它提前删掉新图的临时文件。
+      id=id>=0x7ffffffd?1:id+2;
+      old=undefined;
+      pending?.(false);
+    },
     async show(rgba:Uint8Array,w:number,h:number,area:Area) {
       if (closed) throw Error("请重新打开终端再画图");
       if (pending) throw Error("请等上一张图传完再画");
+      const token=id;
       const {row,col,cols,rows,frame}=area;
       if (![w,h,row,col,cols,rows].every(n=>Number.isSafeInteger(n)&&n>0) || rgba.length!==w*h*4)
         throw Error("请填正整数尺寸和从 1 起的位置，每像素给 4 字节 RGBA");
@@ -102,25 +111,27 @@ export function pictures(write:(s:string)=>void) {
         throw Error("请把更新矩形限制在画布内，并使用整数像素");
       const reuse=old && !reset;
       old=frame?{frame,key}:undefined;
-      used=true;
+
       if (reuse && local && edits && rects) {
         if (!rects.length) return;
         if (rects.length<=16 && rects.reduce((sum,r)=>sum+r.w*r.h,0)<w*h/2) {
-          if (await patch(rgba,w,rects) || closed) return;
+          if (await patch(rgba,w,rects) || closed || token!==id) return;
           edits=false;
         }
       }
-      const head=sync+(reset?erase:"")+`\x1b[${row};${col}H${start}a=T,i=${id},p=1,C=1,f=32,s=${w},v=${h},c=${cols},r=${rows}`;
+      const head=sync+(reset || (used && displayed!==id)?erase(displayed):"")+`\x1b[${row};${col}H${start}a=T,i=${id},p=1,C=1,f=32,s=${w},v=${h},c=${cols},r=${rows}`;
+      used=true;
+      displayed=id;
       const packed=deflateSync(rgba,{level:1});
       if (local) {
         const paths:string[]=[];
         const packet=file(head,packed,paths);
         if (packet && await send(packet+done,1,paths)) {
-          if (!closed && frame && edits===undefined)
+          if (!closed && token===id && frame && edits===undefined)
             edits=await patch(rgba,w,[{x:0,y:0,w:1,h:1}]);
           return;
         }
-        if (closed) return;
+        if (closed || token!==id) return;
         local=false;
       }
       write(direct(head,packed,true)+done);
@@ -128,7 +139,7 @@ export function pictures(write:(s:string)=>void) {
     close() {
       closed=true;
       pending?.(false);
-      return used?erase:"";
+      return used?erase(displayed):"";
     },
   };
 }

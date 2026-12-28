@@ -112,8 +112,8 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       for (const req of uses.values()) void client.call(req).catch(e=>options.on?.({
         do:"state",sub:req.sub,state:{is:"error",last:null,why:String(e)},
       }));
-      if (desk && hello.as==="desk") unwatch=desk.watch((where,here)=>{
-        void client.call({do:"seen",where,here}).catch(()=>{});
+      if (desk && hello.as==="desk") unwatch=desk.watch((where,here,visible)=>{
+        void client.call({do:"seen",where,here,visible}).catch(()=>{});
       }, async () => {
         const saved = new Map<string, boolean>();
         for (const {where,here} of (await client.call({do:"find"})).blocks)

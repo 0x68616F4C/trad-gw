@@ -6,7 +6,7 @@ export type Desk = {
   open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
-  watch(f: (where: string, here: boolean) => void, baseline?: Baseline): () => void;
+  watch(f: (where: string, here: boolean, visible: boolean) => void, baseline?: Baseline): () => void;
   badge(where: string, s: "blocked" | "none", msg?: string): Promise<void>;
   here(env: Record<string, string | undefined>): string | null;
 };

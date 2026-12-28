@@ -64,7 +64,7 @@ function menu(x: unknown) {
 export function push(x: Row): Push {
   switch (x.do) {
     case "colors": bool(x.red,"red"); break;
-    case "seen": bool(x.here,"here"); break;
+    case "seen": bool(x.here,"here"); bool(x.visible,"visible"); break;
     case "menu": menu(x.menu); break;
     case "state": id(x.sub); state(x.state); break;
     case "past": case "now":

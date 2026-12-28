@@ -24,11 +24,11 @@ export type Ask =
   | { do: "rollback"; name: string; n: number }
   | { do: "forget"; session: string }
   | { do: "setting"; key: string; value?: string }
-  | { do: "seen"; where: string; here: boolean };
+  | { do: "seen"; where: string; here: boolean; visible: boolean };
 
 export type Push =
   | { do:"colors"; red:boolean }
-  | { do: "seen"; here: boolean }
+  | { do: "seen"; here: boolean; visible: boolean }
   | { do: "menu"; menu: Menu }
   | { do: "past"; sub: Id; items: Item[]; covers: Span[] }
   | { do: "now"; sub: Id; items: Item[] }

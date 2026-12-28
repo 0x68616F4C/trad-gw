@@ -21,9 +21,13 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   let placeholder:Timer|undefined;
   let busy=false, dirty=false, pending:Timer|undefined, lastFrame=-Infinity, urgent=false;
   let size=geometry(term), dark=term.look().dark;
+  function status({is,why}:Series["state"]) {
+    term.status(is==="live"?"idle":is==="filling"?"working":"blocked",why?.slice(0,120));
+  }
   function fail(e:unknown) {
     if (closed) return;
     message=String(e instanceof Error?e.message:e).slice(0,90);
+    if (hidden) return;
     term.status("blocked",message);
     if (menu) schedule();
     else term.text(1,[{s:message}]);
@@ -73,7 +77,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
         earlier();
         await paint(menu,data,client?.connected?message:"网关已断开，正在重连");
       } catch(e) {
-        term.status("blocked",String(e).slice(0,100));
+        if (!hidden) term.status("blocked",String(e).slice(0,100));
       } finally {
         busy=false;
         if (closed) term.close();
@@ -100,7 +104,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       for (const s of data.values()) void client!.call({do:"drop",sub:s.sub}).catch(fail);
       data.clear();
       menu=next;
-      term.title(next.title);
+      if (!hidden) term.title(next.title);
       const feeds=next.block==="chart"?next.panes.flatMap(p=>p.layers.map(l=>l.feed)):[next.feed];
       for (const f of feeds) if (!data.has(feedKey(f))) data.set(feedKey(f),new Series(f,output(f),++serial));
       view.periods=next.block==="chart"
@@ -132,8 +136,23 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
         paint=screen(term,view,modules,x.red);
         schedule();
       } else if (x.do==="seen") {
-        hidden=!x.here;
-        if (!hidden && dirty) schedule();
+        const pause=!x.here || !x.visible;
+        if (hidden===pause) return;
+        hidden=pause;
+        term.pause(hidden);
+        if (hidden) {
+          clearTimeout(pending);
+          pending=undefined;
+          view.blur();
+        } else {
+          if (menu) term.title(menu.title);
+          const all=[...data.values()];
+          const state=all.find(s=>s.state.is!=="live") ?? all[0];
+          if (message) fail(message);
+          else if (state) status(state.state);
+          lastFrame=-Infinity;
+          schedule();
+        }
       } else if (x.do==="menu") void setup(x.menu).catch(fail);
       else if (x.do==="marks") {
         const s=data.get(feedKey(x.feed));
@@ -148,7 +167,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
         if (x.do==="state") {
           if (x.state.is===s.state.is && x.state.why===s.state.why) return;
           s.state=x.state;
-          term.status(x.state.is==="live"?"idle":x.state.is==="filling"?"working":"blocked",x.state.why?.slice(0,120));
+          if (!hidden) status(x.state);
         } else {
           // 翻旧成交时保持首行不动，滚回顶部才跟随最新成交。
           const first=menu?.block==="table" && view.rows.offset?s.items.at(-1-view.rows.offset):undefined;
@@ -193,6 +212,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       if (busy) { closed=true; return; }
       return term.close();
     }
+    if (hidden) return;
     if (key===" ") {view.space=true;return;}
     if (key==="\r" || key==="\n") return void ask().catch(fail);
     if (key==="0") reset();
@@ -202,7 +222,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     schedule();
   });
   term.on("mouse",m=>{
-    if (!menu || !client) return;
+    if (hidden || !menu || !client) return;
     if (menu.block!=="chart") {
       if (m.kind==="wheel" && m.dy && view.scroll(m.dy)) schedule();
       return;

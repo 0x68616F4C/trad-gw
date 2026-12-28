@@ -140,7 +140,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
           if (key!=="theme" && key!=="ai" && key!=="colors") throw Error("key 请填 theme、colors 或 ai");
           return store.setting(key,"value" in x ? word(x.value,"value") : undefined);
         }
-        case "seen": blocks.seen(word(x.where,"where"),bool(x.here,"here"));break;
+        case "seen": blocks.seen(word(x.where,"where"),bool(x.here,"here"),bool(x.visible,"visible"));break;
       }
       return true;
     }
@@ -169,6 +169,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       sockets.delete(socket);
       if(socket===desk) {
         desk=undefined;
+        blocks.unwatch();
         for(const job of jobs.values()) {
           clearTimeout(job.timer);
           job.reject(Error("窗口服务已断开，请重开网关后再试"));

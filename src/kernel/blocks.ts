@@ -43,14 +43,15 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
   type Saved = Block & { editor?: string };
   const blocks = new Map<string, Saved>();
   const views = new Set<ReturnType<typeof attach>>();
-  const hidden = new Set<string>();
+  const absent = new Set<string>();
+  const background = new Set<string>();
   let last = Number(store.setting("lastBlock") ?? 0);
   for (const { id, menu } of store.blocks("blocks")) {
     last = Math.max(last, Number(id));
     if (menu) {
       const b = menu as Block;
       blocks.set(id, b);
-      if (!b.here && b.where) hidden.add(b.where);
+      if (!b.here && b.where) absent.add(b.where);
     }
   }
   function look(feed: Feed, path: string[] = [], allowStopped = false): { kind: string; unit: string } {
@@ -104,7 +105,8 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       if (x.menu === null) {
         blocks.delete(old.block);
         store.dropBlock(old.block);
-        hidden.delete(old.where);
+        absent.delete(old.where);
+        background.delete(old.where);
         for (const v of views) if (v.h.block === old.block) v.clear();
       }
       return { block: old.block, where: old.where, here: x.menu !== null && old.here };
@@ -128,7 +130,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
           beside: b.beside,
           side: prior ? "below" : "right",
         });
-        b.here = !hidden.has(b.where);
+        b.here = !absent.has(b.where);
         save(b);
       } catch (e) {
         b.here = false;
@@ -141,7 +143,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
   }
   function attach(h: Hello, who: string, send: Send, discard: (prefix: string) => void) {
     const uses = new Map<Id, Use>();
-    let here = !hidden.has(who);
+    let here = !absent.has(who);
     const prefix = (sub: Id) => "use:" + JSON.stringify(sub) + ":";
     function start(sub: Id, u: Use) {
       if (!here || u.handle) return;
@@ -185,14 +187,15 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       h,
       clear,
       visibility() {
-        send({ do: "seen", here }, "seen");
+        send({ do: "seen", here, visible: here && !background.has(who) }, "seen");
       },
       menu(b: Block) {
         clear();
         send({ do: "menu", menu: b.menu }, "menu");
       },
       seen(where: string, on: boolean) {
-        if (who !== where || here === on) return;
+        if (who !== where) return;
+        if (here === on) return view.visibility();
         here = on;
         view.visibility();
         for (const [sub, u] of uses) {
@@ -256,11 +259,16 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
         b.menu = { ...b.menu, title: "其他会话的块" };
       return b;
     }),
-    seen(where: string, on: boolean) {
-      if (on) hidden.delete(where);
-      else hidden.add(where);
+    unwatch() {
+      for (const where of background) this.seen(where, true, true);
+    },
+    seen(where: string, on: boolean, visible: boolean) {
+      if (on && !visible) background.add(where);
+      else background.delete(where);
+      if (on) absent.delete(where);
+      else absent.add(where);
       for (const b of blocks.values())
-        if (b.where === where) {
+        if (b.where === where && b.here !== on) {
           b.here = on;
           save(b);
         }

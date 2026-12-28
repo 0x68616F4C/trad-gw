@@ -56,6 +56,13 @@ export class View {
     return Math.floor((t-offset)/step)*step+offset;
   }
 
+  blur() {
+    if (this.drag && !this.drag.pan) this.pick=undefined;
+    this.drag=undefined;
+    this.cursor=undefined;
+    this.space=false;
+  }
+
   cancel() {
     this.drag=undefined;
     this.pick=undefined;

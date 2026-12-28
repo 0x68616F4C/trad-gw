@@ -281,7 +281,7 @@ test("更新不在窗口里的块要回报不可见", async () => {
   const agent = await guest("agent");
   const menu = { block: "table" as const, title: "行情", feed: bars };
   const { block, where } = await agent.call({ do: "show", menu });
-  await desk.call({ do: "seen", where, here: false });
+  await desk.call({ do: "seen", where, here: false, visible: false});
   expect(await agent.call({ do: "show", block, menu })).toMatchObject({ here: false });
 });
 
@@ -398,10 +398,10 @@ test("隐藏时清除最后一个标记，回来时清空旧文字", async () =>
   await start.call({ do: "mark", feed: bars, at, text: "收盘" });
   await block.call({ do: "use", sub: "x", feed: bars, from: at });
   await until(() => messages.some(x => x.do === "marks" && x.items.length === 1));
-  await desk.call({ do: "seen", where: "a", here: false });
+  await desk.call({ do: "seen", where: "a", here: false, visible: false});
   messages.length = 0;
   await start.call({ do: "forget", session: "a" });
-  await desk.call({ do: "seen", where: "a", here: true });
+  await desk.call({ do: "seen", where: "a", here: true, visible: true});
   await until(() => messages.some(x => x.do === "past"));
   await block.call({ do: "find" });
   expect(messages.some(x => x.do === "marks" && !x.items.length)).toBeTrue();
@@ -499,4 +499,37 @@ test("只有开始页能改颜色、列许可和收回，已连上的行情也�
   expect(store.permits("other")).toHaveLength(1);
   expect(store.permits("fake")).toHaveLength(0);
   await expect(start.call({do:"start",name:"fake"})).rejects.toThrow(/许可/);
+});
+
+test("后台继续收，断开接法恢复可见，重连及内核重启重报后台",async()=>{
+  const {guest,desk,kernel,store,home,messages,step,fake}=setup();
+  const first=await guest("desk");
+  const start=await guest("start");
+  const {where,block}=await start.call({do:"show",menu:{block:"table",title:"行情",feed:bars}});
+  const chart=await guest("block",false,where,block);
+  await chart.call({do:"use",sub:"x",feed:bars,from:end-m});
+  await until(()=>messages.some(x=>x.do==="state" && x.state.is==="live"));
+  const seen=(visible:boolean)=>messages.some(x=>x.do==="seen" && x.here && x.visible===visible);
+  desk.place(where,true,false);
+  await until(()=>seen(false));
+  expect(store.blocks("blocks")[0]?.menu).not.toHaveProperty("visible");
+  messages.length=0;
+  step(1000);
+  fake.tick();
+  await until(()=>messages.some(x=>x.do==="now" && x.items.some(r=>r.known===end+1000)));
+  first.close();
+  await until(()=>seen(true));
+  const second=await guest("desk");
+  await until(()=>seen(false));
+  for (const c of [chart,start,second]) c.close();
+  await kernel.close();
+  const next=openKernel({home,build:"test",approve:async()=>"no"});
+  try {
+    messages.length=0;
+    const ui=await guest("desk");
+    const reader=await guest("block",false,where,block);
+    await until(()=>seen(false));
+    reader.close();
+    ui.close();
+  } finally {await next.close();}
 });

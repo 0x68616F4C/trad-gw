@@ -52,25 +52,36 @@ async function* events(signal: AbortSignal) {
 
 export function observe(
   stream: (signal: AbortSignal) => AsyncIterable<string>,
-  snapshot: (signal: AbortSignal) => Promise<Set<string>>,
+  snapshot: (signal: AbortSignal) => Promise<Map<string, boolean>>,
   notify: Parameters<Desk["watch"]>[0],
   baseline?: Baseline,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
-  let last: Set<string> | undefined;
+  let last: Map<string, boolean> | undefined;
+  const background = new Set<string>();
+  function report(id: string, here: boolean, visible: boolean) {
+    if (here && !visible) background.add(id);
+    else background.delete(id);
+    notify(id, here, visible);
+  }
   async function sync(saved?: Map<string, boolean>) {
     let next = await snapshot(signal);
     // 两个会话的快照可能恰好跨过一次移动。确认真的消失才通知离开。
     const missing = saved ? [...saved].some(([id, here]) => here && !next.has(id))
-      : last && [...last].some(id => !next.has(id));
+      : last && [...last.keys()].some(id => !next.has(id));
     if (missing) next = await snapshot(signal);
     if (signal.aborted) return;
+    // 键存在表示仍在，值只管能否看见。基线不落可见性，默认看得见。
     if (saved) {
-      for (const [id, here] of saved) if (next.has(id) !== here) notify(id, !here);
+      for (const [id, here] of saved) {
+        const visible = next.get(id);
+        if (visible !== (here ? true : undefined)) report(id, visible !== undefined, !!visible);
+      }
     } else if (last) {
-      for (const id of last) if (!next.has(id)) notify(id, false);
-      for (const id of next) if (!last.has(id)) notify(id, true);
+      for (const id of last.keys()) if (!next.has(id)) report(id, false, false);
+      for (const [id, visible] of next)
+        if (last.get(id) !== visible) report(id, true, visible);
     }
     last = next;
   }
@@ -109,6 +120,12 @@ export function observe(
       } catch {
         // 断流和坏快照都保留上次的集合，避免把未知误报为关闭。
       }
+      if (!signal.aborted && last) {
+        for (const id of background) {
+          last.set(id, true);
+          report(id, true, true);
+        }
+      }
       if (!signal.aborted) await sleep(delay, undefined, { signal }).catch(() => {});
       delay = Math.min(delay * 2, 5000);
     }
@@ -139,17 +156,25 @@ function array(data: unknown) {
   return data.map(object);
 }
 
-function view(data: unknown) {
+export function view(data: unknown) {
   const { windows, active_window_id } = object(data);
-  const ids = new Set<string>();
+  const ids = new Map<string, boolean>();
+  if (windows === null) throw invalid();
+  const rows = array(windows);
+  const known = typeof active_window_id === "string" && active_window_id.startsWith("window:") &&
+    rows.some(w => w.window_id === active_window_id);
   let focus: string | undefined;
-  for (const w of array(windows)) {
+  for (const w of rows) {
+    if (typeof w.window_id !== "string" || !w.window_id.startsWith("window:")) throw invalid();
     if (w.window_id === active_window_id && typeof w.focused_block_id === "string")
       focus = w.focused_block_id;
+    if (w.layers === null) throw invalid();
     for (const layer of array(w.layers)) {
+      if (layer.blocks === null) throw invalid();
       for (const { block_id } of array(layer.blocks)) {
         if (typeof block_id !== "string" || !block.test(block_id)) throw invalid();
-        ids.add(block_id);
+        if (ids.has(block_id)) throw invalid();
+        ids.set(block_id, !known || w.window_id === active_window_id);
       }
     }
   }
@@ -179,14 +204,14 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
   async function snapshot(signal?: AbortSignal) {
     const ids = await current(signal);
     const groups = await Promise.all(ids.map(async id => view(await api(id, "session.view", {}, signal))));
-    const all = new Set<string>();
+    const all = new Map<string, boolean>();
     const next = new Map<string, string | undefined>();
     for (const [i, group] of groups.entries()) {
       const sid = ids[i]!;
       // 改标签和后台开页也会触发视图事件，只有焦点变化算切到这个会话。
       if (focused && group.focus && group.focus !== focused.get(sid)) active(sid);
       next.set(sid, group.focus);
-      for (const id of group.ids) all.add(id);
+      for (const [id, visible] of group.ids) all.set(id, visible || !!all.get(id));
     }
     focused = next;
     return all;

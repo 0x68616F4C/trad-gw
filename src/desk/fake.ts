@@ -1,15 +1,15 @@
 import type { Desk } from "./index";
 
-export function fakeDesk(): Desk & { place(id: string, here: boolean): void } {
+export function fakeDesk(): Desk & { place(id: string, here: boolean, visible?: boolean): void } {
   const children = new Map<string, Bun.Subprocess>();
-  const visible = new Set<string>();
+  const placed = new Map<string, boolean>();
   const listeners = new Set<Parameters<Desk["watch"]>[0]>();
 
-  function place(id: string, here: boolean) {
-    if (!children.has(id) || visible.has(id) === here) return;
-    if (here) visible.add(id);
-    else visible.delete(id);
-    for (const f of listeners) f(id, here);
+  function place(id: string, here: boolean, visible = here) {
+    if (!children.has(id) || placed.get(id) === (here ? visible : undefined)) return;
+    if (here) placed.set(id, visible);
+    else placed.delete(id);
+    for (const f of listeners) f(id, here, here && visible);
   }
 
   return {
@@ -45,7 +45,10 @@ export function fakeDesk(): Desk & { place(id: string, here: boolean): void } {
       else void baseline().then(saved => {
         if (stopped) return;
         listeners.add(f);
-        for (const [id, here] of saved) if (visible.has(id) !== here) f(id, !here);
+        for (const [id, here] of saved) {
+          const visible = placed.get(id);
+          if (visible !== (here ? true : undefined)) f(id, visible !== undefined, !!visible);
+        }
       }).catch(() => {});
       return () => { stopped = true; listeners.delete(f); };
     },

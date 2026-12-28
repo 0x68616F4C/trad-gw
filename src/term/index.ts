@@ -17,6 +17,7 @@ type Options = {
   env?: Record<string, string | undefined>;
 };
 export type Term = {
+  pause(on: boolean): void;
   size(): Size;
   look(): Look;
   on<K extends keyof Events>(what: K, f: (...args: Events[K]) => void): () => void;
@@ -55,14 +56,16 @@ export async function openTerm(o: Options = {}): Promise<Term> {
   const size = () => ({ cols, rows, w, h, cell: { w: cw, h: ch } });
   const look = { dark: true, fg: "#ffffff", bg: "#000000" };
   const out = writer(output);
+  let paused = false, partial = false, refresh = false;
   function write(s: string) {
-    if (!closed) out.write(s);
+    if (!closed && !paused) out.write(s);
   }
   const pic = pictures(write);
   let drawing = false;
   let latest: (() => void) | undefined;
   const picture: Term["picture"] = async (rgba, x, y, at) => {
     if (closed) throw Error("请重新打开终端再画图");
+    if (paused) return;
     const drain = out.drain();
     if (drawing || drain) {
       // 等待期间只保留最新请求，被替代的调用立即结束。
@@ -90,6 +93,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     havePixels = false;
     w = cols * cw;
     h = rows * ch;
+    if (paused) refresh = true;
     write(measure);
     bus.emit("resize", size());
   }
@@ -115,6 +119,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     if (/^\?997;[12]n$/.test(s)) {
       reported = true;
       look.dark = s.endsWith("1n");
+      if (paused) refresh = true;
       write(colors);
       bus.emit("look", { ...look });
     }
@@ -164,6 +169,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     input.off("data", read).off("end", close).off("close", close);
     output.off("resize", resize);
     process.off("exit", close).off("SIGINT", interrupt).off("SIGTERM", terminate).off("SIGHUP", hangup);
+    paused = false;
     const clear = resumed && env.OSC7577_TOKEN ? resume(env.OSC7577_TOKEN, []) : "";
     try {
       write(
@@ -195,6 +201,21 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     throw e;
   }
   return {
+    pause(on) {
+      if (paused === on || closed) return;
+      paused = on;
+      if (on) {
+        latest?.();
+        latest = undefined;
+        pic.cancel();
+        partial = out.discard();
+      } else {
+        // 丢弃半截图包后，先结束终端仍在解析的控制串。
+        if (partial) write("\x1b\\\x1b[?2026l");
+        if (refresh) write(colors + measure);
+        refresh = false;
+      }
+    },
     size,
     look: () => ({ ...look }),
     close,

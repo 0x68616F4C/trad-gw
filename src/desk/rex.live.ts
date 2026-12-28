@@ -25,7 +25,13 @@ export async function live(dir: string) {
     const anchor = created.initial_windows[0].block_ids[0];
     const desk = rexDesk(anchor);
     const changes: [string, boolean, number][] = [];
-    stop = desk.watch((id, here) => changes.push([id, here, performance.now()]));
+    const placed = new Set<string>([anchor]);
+    stop = desk.watch((id, here) => {
+      if (placed.has(id) === here) return;
+      if (here) placed.add(id);
+      else placed.delete(id);
+      changes.push([id, here, performance.now()]);
+    });
     await Bun.sleep(200);
     const view = async () => JSON.parse(await cli("session", "inspect", sid, "--json"));
     const id = await desk.open({ argv, label: "测试", beside: anchor, side: "below" });

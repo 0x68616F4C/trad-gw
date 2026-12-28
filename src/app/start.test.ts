@@ -111,7 +111,7 @@ exec "${process.execPath}" "${import.meta.dir}/actor.ts" "$@"
     expect(workers()).toHaveLength(1);
     const [pid]=workers();
     expect(pid).toBeGreaterThan(0);
-    const visible=(here:boolean)=>desk.call({do:"seen",where:"pane",here});
+    const visible=(here:boolean)=>desk.call({do:"seen",where:"pane",here,visible:here});
     await visible(false);
     await wait(()=>kernel.modules.hub.list().every(x=>!x.who.length));
     expect(fake.connected).toBe(1);

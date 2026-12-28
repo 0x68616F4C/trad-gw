@@ -69,7 +69,7 @@ test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃�
     const lines=(await Bun.file(saved.match(/\/tmp\/[^\n]+?\.csv/)![0]).text()).trim().split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain(",1.63,");
-    await desk.call({do:"seen",where:"test",here:false});
+    await desk.call({do:"seen",where:"test",here:false, visible: false});
     expect(await use("show",{block:"1",menu})).toContain("菜单已换，但这块现在不在窗口里");
     expect(await use("mark",{feed,at:"2026-01-01T00:00Z",text:"收 {close}"})).toContain("已标记");
     expect(await use("switch",{feed,on:true})).toContain("一直收");

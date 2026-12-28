@@ -3,6 +3,8 @@ import {push, reply} from "./replies";
 
 test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
   for (const msg of [
+    {do:"seen",here:true},
+    {do:"seen",here:true,visible:"false"},
     {do:"now",sub:1,items:[{at:0}]},
     {do:"past",sub:1,items:[],covers:[[2,1]]},
     {do:"state",sub:1,state:{is:"live",last:"0"}},
@@ -14,6 +16,6 @@ test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
   expect(()=>reply("show",{block:7})).toThrow();
 });
 
-test("show 必须说明块是否可见", () => {
+test("show 必须说明块是否在窗口里", () => {
   expect(() => reply("show", { block: "1", where: "w" })).toThrow();
 });

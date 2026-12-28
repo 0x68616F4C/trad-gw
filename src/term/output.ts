@@ -20,6 +20,7 @@ export function writer(output: NodeJS.WritableStream) {
   const queue: Buffer[] = [];
   let offset = 0, delay = 1, ending = false, disconnected = false;
   let wait: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  let retry:Timer|undefined;
   function pump() {
     while (queue.length) {
       const b = queue[0]!;
@@ -38,7 +39,7 @@ export function writer(output: NodeJS.WritableStream) {
       }
       if (!n) {
         wait ??= Promise.withResolvers<void>();
-        setTimeout(pump, delay);
+        retry = setTimeout(pump, delay);
         delay = Math.min(100, delay * 2);
         return;
       }
@@ -68,6 +69,17 @@ export function writer(output: NodeJS.WritableStream) {
       }
       queue.push(Buffer.from(s));
       if (!wait) pump();
+    },
+    discard() {
+      if (!queue.length) return false;
+      clearTimeout(retry);
+      queue.length = 0;
+      const partial = offset > 0;
+      offset = 0;
+      delay = 1;
+      wait?.resolve();
+      wait = undefined;
+      return partial;
     },
     drain: () => wait?.promise,
     close() {
