@@ -17,7 +17,17 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   let menu:Menu|undefined, client:Client|undefined;
   let serial=0, revision=0, message="", hidden=false, closed=false;
   let selection:{feed:Feed;from:number;to:number;ready:Promise<boolean>}|undefined;
-  let placeholder:Timer|undefined;
+  let placeholder:Timer|undefined, expiry:Timer|undefined, hint="";
+  function notice(text:string) {
+    clearTimeout(expiry);
+    hint=text;
+    if (hint) expiry=setTimeout(dismiss,4000);
+  }
+  function dismiss() {
+    if (!hint) return;
+    notice("");
+    schedule();
+  }
   let busy=false, dirty=false, pending:Timer|undefined, lastFrame=-Infinity, urgent=false;
   let size=geometry(term), dark=term.look().dark;
   function status({is,why}:Series["state"]) {
@@ -74,7 +84,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       lastFrame=performance.now();
       try {
         earlier();
-        await paint(menu,data,client?.connected?message:"网关已断开，正在重连");
+        await paint(menu,data,client?.connected?message:"网关已断开，正在重连",hint);
       } catch(e) {
         if (!hidden) term.status("blocked",String(e).slice(0,100));
       } finally {
@@ -85,7 +95,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     },delay);
   }
 
-  async function setup(raw:Menu) {
+  async function setup(raw:Menu,changed:boolean) {
     const token=++revision;
     const found=await client!.call({do:"find"});
     if (token!==revision || closed) return;
@@ -99,6 +109,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     const next=checkMenu(raw,f=>{const o=output(f);return {kind:o.kind,...units(f,name=>modules.get(name))};});
     const same=JSON.stringify(menu)===JSON.stringify(next);
     message="";
+    notice(changed && menu && !same?"图已改，按 U 退回":"");
     if (!same) {
       for (const s of data.values()) void client!.call({do:"drop",sub:s.sub}).catch(fail);
       data.clear();
@@ -152,7 +163,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
           lastFrame=-Infinity;
           schedule();
         }
-      } else if (x.do==="menu") void setup(x.menu).catch(fail);
+      } else if (x.do==="menu") void setup(x.menu,x.changed).catch(fail);
       else if (x.do==="marks") {
         const s=data.get(feedKey(x.feed));
         if (!s || JSON.stringify(s.marks)===JSON.stringify(x.items)) return;
@@ -198,6 +209,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
 
   term.on("close",()=>{
     closed=true;
+    clearTimeout(expiry);
     clearTimeout(placeholder);
     clearTimeout(pending);
     client?.close();
@@ -209,6 +221,14 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       return term.close();
     }
     if (hidden) return;
+    dismiss();
+    if (key==="u" || key==="U") return void client?.call({do:"undo"}).catch(e=>{
+      if (closed) return;
+      if (!menu) return fail(e);
+      message="";
+      notice(e instanceof Error?e.message:String(e));
+      schedule();
+    });
     if (key===" ") {view.space=true;return;}
     if (key==="\r" || key==="\n") return void ask().catch(fail);
     if (key==="0") reset();
@@ -219,6 +239,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   });
   term.on("mouse",m=>{
     if (hidden || !menu || !client) return;
+    if (m.kind==="down" || m.kind==="wheel") dismiss();
     if (menu.block!=="chart") {
       if (m.kind==="wheel" && m.dy && view.scroll(m.dy)) schedule();
       return;

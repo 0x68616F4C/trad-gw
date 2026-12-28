@@ -104,6 +104,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
           return await modules.propose(who,{name:name(),hosts,title:word(x.title,"title"),why:word(x.why,"why",4096)});
         }
         case "write": return await modules.submit(who,{name:name(),code:word(x.code,"code",1024**2),manifest:x.manifest});
+        case "undo": await view!.undo(); break;
         case "show": return await blocks.show(who,x);
         case "mark": {
           const feed = blocks.feed(x.feed);

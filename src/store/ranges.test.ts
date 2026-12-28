@@ -37,21 +37,21 @@ test("批量连续、乱序、桥接和重复只留每版自己的并集", () =>
     }
   }));
 
-test("新文件标明格式 6", () =>
+test("新文件标明格式 7", () =>
   disk((file, db) => {
     openStore(file).close();
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 7 });
   }));
 
 test("只读和可写都拒绝未来格式，不建表", () =>
   disk((file, db) => {
-    db.run("PRAGMA user_version=7");
-    expect(() => openStore(file).close()).toThrow(/格式.*7.*升级/);
-    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*7.*升级/);
+    db.run("PRAGMA user_version=8");
+    expect(() => openStore(file).close()).toThrow(/格式.*8.*升级/);
+    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*8.*升级/);
     expect(db.query("SELECT name FROM sqlite_master").all()).toEqual([]);
   }));
 
-test.each([1,2,3,4,5])("旧格式 %i 不能被误当成新格式", (version) =>
+test.each([1,2,3,4,5,6])("旧格式 %i 不能被误当成新格式", (version) =>
   disk((file, db) => {
     db.run(`PRAGMA user_version=${version}`);
     expect(() => openStore(file).close()).toThrow(/格式.*请先备份/);
@@ -76,3 +76,24 @@ test("撤销收听推断时保留旧覆盖和本次核对，并按版隔离",()=
     expect(s.covers(feed)).toEqual([[0,50],[80,90],[120,200]]);
   }finally{s.close()}
 });
+
+test("每块只留最近二十版菜单，位置更新不算改图", () =>
+  disk((file, db) => {
+    const s = openStore(file);
+    try {
+      s.block("b", "blocks", {}, { title: "乙" });
+      for (let i = 0; i < 23; i++) s.block("a", "blocks", {}, { title: String(i) });
+      s.block("a", "blocks", { here: false });
+      expect(db.query("SELECT menu FROM idea ORDER BY seq").values()).toEqual(
+        ["乙", ...Array.from({ length: 20 }, (_, i) => String(i + 3))].map(title => [JSON.stringify({ title })]));
+      expect(s.previous("a")).toEqual({ title: "21" });
+      // 交上来一模一样的图不算改过，退回时跳过。
+      s.block("a", "blocks", {}, { title: "22" });
+      expect(s.previous("a")).toEqual({ title: "21" });
+      expect(s.previous("b")).toBeUndefined();
+      s.dropBlock("a");
+      expect(s.previous("a")).toBeUndefined();
+    } finally {
+      s.close();
+    }
+  }));

@@ -61,7 +61,7 @@ test("五种权限逐项拒绝越权，不能伪造身份或批准", async () =>
     expect(await c.call({do:"find"})).toHaveProperty("modules");
     for (const [ops, roles] of [
       ["propose write show mark switch", ["agent","start"]],
-      ["use drop more pick", ["block"]], ["open setting", ["block","start"]],
+      ["use drop more pick undo", ["block"]], ["open setting", ["block","start"]],
       ["rollback stop start forget", ["start"]], ["seen", ["desk"]],
       ["approve hello replace constructor __proto__", []],
     ] as const) for (const op of ops.split(" ")) {
@@ -179,7 +179,7 @@ test("无权限不能改，非法菜单不存版，合法更新推送，后开�
   const next={...menu,title:"乙"};
   await a.call({do:"show",block:one.block,menu:next});
   await until(()=>messages.some(x=>x.do==="menu" && x.menu.title==="乙"));
-  expect(store.ideas("block:"+one.block).map(r=>r.snapshot.menu)).toEqual([menu,next]);
+  expect(store.previous(one.block)).toEqual(menu);
   const two=await a.call({do:"show",menu});
   expect((await a.call({do:"find"})).blocks.at(-1)?.beside).toBe(one.where);
   await a.call({do:"show",block:two.block,menu:null});
@@ -532,4 +532,37 @@ test("后台继续收，断开接法恢复可见，重连及内核重启重报�
     reader.close();
     ui.close();
   } finally {await next.close();}
+});
+
+test("退图只认握手的块，最近两版来回换，只提示其他窗口，停用后不存不推",async()=>{
+  const {guest,messages,store}=setup();
+  await guest("desk");
+  const start=await guest("start");
+  const agent=await guest("agent");
+  const menu={block:"table" as const,title:"甲",feed:bars};
+  const {block,where}=await agent.call({do:"show",menu});
+  const self=await guest("block",false,where,block);
+  const menus=()=>messages.filter(x=>x.do==="menu");
+  await self.call({do:"undo"});
+  expect(menus().map(x=>!!x.changed)).toEqual([false]);
+  expect((await start.call({do:"find"})).blocks[0]?.version).toBe(1);
+  await expect((await guest("block")).call({do:"undo",block} as Ask)).rejects.toThrow(/block/);
+  await agent.call({do:"show",block,menu:{...menu,title:"乙"}});
+  await until(()=>menus().length===2);
+  expect(menus()[1]?.changed).toBeTrue();
+  const other=await guest("block",false,where,block);
+  await until(()=>menus().length===3);
+  for(const title of ["甲","乙"]) {
+    messages.length=0;
+    await (title==="甲"?self:other).call({do:"undo"});
+    await until(()=>menus().length===2);
+    expect(menus().map(x=>x.menu.title)).toEqual([title,title]);
+    expect(menus().map(x=>!!x.changed).sort()).toEqual([false,true]);
+  }
+  messages.length=0;
+  await start.call({do:"stop",name:"fake"});
+  await expect(self.call({do:"undo"})).rejects.toThrow(/启用模块 fake/);
+  expect((await start.call({do:"find"})).blocks[0]).toMatchObject({version:4,menu:{title:"乙"}});
+  expect(store.previous(block)).toEqual(menu);
+  expect(menus()).toHaveLength(0);
 });

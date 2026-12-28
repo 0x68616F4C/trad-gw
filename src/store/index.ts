@@ -6,7 +6,6 @@ import { modules } from "./modules";
 import { notes } from "./notes";
 
 export type { Version } from "./modules";
-export type { Idea } from "./notes";
 export type Store = ReturnType<typeof openStore>;
 
 export function openStore(file: string, clock: (() => number) | { readonly: true } = Date.now) {

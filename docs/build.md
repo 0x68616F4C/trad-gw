@@ -289,7 +289,7 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 - 其余是一问一答 `{ id, do, … } → { id, ok } | { id, err }`，加上内核主动推的（`seen` `menu` `past` `now` `state` `marks` `open` `close` `front`），见 arch.md 第 7 节。
 - 什么身份能做什么，写成一张表。`agent` 带 `read` 的只能看。没有任何身份能批准、退回，除了 `start`（用户自己在“开始”页里点）；批准一律走 Approver。
 - 无周期订阅的 `state` 推送带 `covers` 快照，替换图块订阅范围内的旧覆盖。仅在 `live` 时，图块从 `since` 延到视窗右边，省略时延长末段，`null` 表示已发现抽样、不可延长。显示延长不写进查询或磁盘。
-- 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。
+- 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。每块的 `idea` 只留最近 20 版菜单，按 U 用本块的 `undo` 把上一版重新检查、存版并推送，其他窗口短暂提示“图已改，按 U 退回”。
 - 块不在窗口里（接法说的）就不给它数据、也不算有人在用，最后一人离开后仍等 30 秒再停。还在但看不见时照常收，暂停画图和终端输出。
 - 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核在标记时按原周期填好，连同原话和位置一起存。数值以后不变，缺值保留“—”。跨周期显示时注明原周期，位置对齐到目标周期的起点。
 
@@ -379,7 +379,7 @@ menuGuide(): string            // 讲给 AI 听的说明，从 src/draw 的层�
 | `query` | 都能 | 一份数据的一段，直接给条目和收过的范围。怎么写成话，是 agent 那边的事 |
 | `draft` | 都能 | 一个模块最近一版的代码、检查、错误 |
 | `propose` `write` `show` `mark` `switch` | agent（不带 read）、start | 见第 7 层 |
-| `use` `drop` `more` `pick` | block | 要数据、选一段 |
+| `use` `drop` `more` `pick` `undo` | block | 要数据、选一段、切换最近两版菜单 |
 | `open` | block、start | 请界面开一格：argv、放在谁旁边。会话就是这样开的，内核不知道那是什么程序 |
 | `rollback` `stop` `start` `forget` | start | 退回、停、开、清掉某个会话的标记 |
 | `setting` | block、start | 存取几个设置：用哪家 AI、主题 |

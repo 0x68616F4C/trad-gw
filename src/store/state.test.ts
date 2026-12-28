@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { type Idea, openStore } from "./index";
+import { openStore } from "./index";
 
 test("重开后保留版本、许可、一直收和页面记录", () => {
   const dir = mkdtempSync("/tmp/gw-state-");
@@ -11,7 +11,6 @@ test("重开后保留版本、许可、一直收和页面记录", () => {
   const menu = { feed };
   const selection = { feed, span: [1, 3] as [number, number] };
   const mark = { feed, at: 1, text: "原话", session: "s" };
-  const idea: Idea = { menu, picks: [selection], marks: [mark], lines: ["甲", "乙", "丙"] };
   let s = openStore(file, () => 100);
   try {
     expect(s.saveVersion(draft)).toBe(1);
@@ -22,11 +21,10 @@ test("重开后保留版本、许可、一直收和页面记录", () => {
     s.hide("m", 2);
     s.permit("m", "example.org");
     s.keep(feed, true);
-    s.block("b", "p", menu);
+    s.block("b", "p", menu, { title: "初版" });
+    s.block("b", "p", menu, menu);
     s.pick("a", selection);
     s.mark(mark);
-    s.idea("i", idea);
-    s.idea("i", { ...idea, marks: [] });
     s.event("s", "添加标记");
     s.event("s", "保存想法");
     s.close();
@@ -47,9 +45,9 @@ test("重开后保留版本、许可、一直收和页面记录", () => {
     s.keep(feed, false);
     expect(s.kept()).toEqual([]);
     expect(s.blocks("p")).toEqual([{ id: "b", menu }]);
+    expect(s.previous("b")).toEqual({ title: "初版" });
     expect(s.picks()).toEqual([{ id: "a", ...selection }]);
     expect(s.marks(feed)).toEqual([{ id: 1, ...mark }]);
-    expect(s.ideas("i")).toEqual([{ at: 100, snapshot: idea }, { at: 100, snapshot: { ...idea, marks: [] } }]);
     expect(s.events()).toEqual(["添加标记", "保存想法"].map((action) => ({ who: "s", at: 100, action })));
   } finally {
     s.close();
