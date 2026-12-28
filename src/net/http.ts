@@ -1,3 +1,5 @@
+import { pipeline, Readable } from "node:stream";
+import { createGunzip } from "node:zlib";
 import { check, owner, target, type Gate, type Options } from "./gate.ts";
 
 export type HttpAsk = { url: string; method?: "GET" | "POST"; headers?: Record<string,string>; body?: string };
@@ -23,17 +25,22 @@ function prepare({ method = "GET", body, headers = {} }: HttpAsk) {
       throw Error(`请删除不允许的请求头或检查文字值：${key}`);
     safe.set(key, value);
   }
-  // 自动解压会在读取正文、核对长度之前分配内存。
-  safe.set("accept-encoding", "identity");
+  safe.set("accept-encoding", "gzip");
   checkSize(safe);
   return { method, body, headers: safe };
 }
 
 async function read(response: Response) {
   if (!response.body) return "";
+  const encoding = response.headers.get("content-encoding")?.toLowerCase() || "identity";
+  if (encoding !== "identity" && encoding !== "gzip") throw Error(`网站回了 ${encoding} 压缩，只认 gzip 和不压缩`);
   const decoder = new TextDecoder();
   let bytes = 0, body = "";
-  for await (const chunk of response.body) {
+  // 自己一小块一小块解压，边解边数，压缩炸弹到上限就停。
+  const source = encoding === "gzip"
+    ? pipeline(Readable.fromWeb(response.body as never), createGunzip(), () => {})
+    : response.body;
+  for await (const chunk of source as AsyncIterable<Uint8Array>) {
     bytes += chunk.byteLength;
     if (bytes > 10e6) throw Error("响应超过 10 MB，请缩小查询范围");
     body += decoder.decode(chunk, { stream: true });
@@ -99,9 +106,6 @@ export function requests({ dial, now = Date.now }: Options) {
             return;
           }
         }
-        const encoding = headers.get("content-encoding");
-        if (encoding && encoding.toLowerCase() !== "identity")
-          throw Error("请使用支持未压缩响应的网站");
         const body = await read(response);
         signal.throwIfAborted();
         check(gate, url.href, false);

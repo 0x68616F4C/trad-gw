@@ -40,7 +40,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
   const bus = new EventEmitter();
   const raw = !!input.isRaw, flowing = input.readableFlowing;
   let closed = false, pixels = false, reported = false, resumed = false, status = false;
-  const fits = (x: number, y: number) => x > 0 && y > 0 && x <= 16384 && y <= 16384 && x*y <= 16e6;
+  const fits = (x: number, y: number) => x > 0 && y > 0 && x <= 16384 && y <= 16384 && x*y <= 40e6;
   let cols = 80, rows = 24, cw = 8, ch = 16;
   function dimensions() {
     const x = output.columns || cols, y = output.rows || rows;

@@ -32,18 +32,27 @@ test("请求头总量在拨号前受限",async()=>{
   } finally {net.close();server.stop(true)}
 });
 
-test("只接受未压缩的正文，限制响应头和原文字节数",async()=>{
+test("压缩过的正文边解边数，炸弹、坏压缩、别的压缩和超大的头都拒绝",async()=>{
+  const gz={headers:{"Content-Encoding":"gzip"}};
+  const bomb=Bun.gzipSync(Buffer.alloc(200e6));
   const server=Bun.serve({hostname:"127.0.0.1",port:0,fetch(req){
     switch(new URL(req.url).pathname){
-      case "/zip":return new Response(Bun.gzipSync(Buffer.alloc(2e6)),{headers:{"Content-Encoding":"gzip"}});
+      case "/good":return new Response(Bun.gzipSync("行情".repeat(300000)),gz);
+      case "/bomb":return new Response(bomb,gz);
+      case "/broken":return new Response(bomb.slice(0,5000),gz);
+      case "/other":return new Response("x",{headers:{"Content-Encoding":"br"}});
       case "/head":return new Response("ok",{headers:{"x-long":"a".repeat(70000)}});
       default:return new Response(Buffer.alloc(10000001));
     }
   }});
   const net=openNet({dial:()=>server.url.origin});
   try {
-    for(const path of ["body","head","zip"])
+    expect((await net.http(gate(),{url:url+"good"})).body).toBe("行情".repeat(300000));
+    Bun.gc(true);
+    const before=process.memoryUsage().rss;
+    for(const path of ["body","head","bomb","broken","other"])
       expect(await net.http(gate(),{url:url+path}).then(()=>"通过",()=>"拒绝"),path).toBe("拒绝");
+    expect(process.memoryUsage().rss-before).toBeLessThan(100e6);
   } finally {net.close();server.stop(true)}
 });
 
