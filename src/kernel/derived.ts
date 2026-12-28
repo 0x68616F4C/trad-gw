@@ -1,7 +1,7 @@
 import type { Item, Span } from "../base/index";
 import { identity } from "../kinds/index";
 import type { Source } from "./source";
-import { Slot } from "./slot";
+import { Slot, type Plan, type State } from "./slot";
 
 function near(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -38,22 +38,63 @@ export class Derived extends Slot {
   }
 
   override deliver() {
-    if ([...this.clients].some((c) => !c.query && c.until > c.from && c.from < this.retained)) {
-      this.update("filling");
+    if ([...this.clients].some((c) => c.until > c.from && c.from < this.retained)) {
       this.schedule(-Infinity);
     } else super.deliver();
   }
 
-  start() {
-    this.update("filling");
-    for (const [name, p] of Object.entries(this.p.inputs)) {
-      const child = this.ctx.get(p);
-      this.inputs.set(name, child);
-      child.parents.add(this);
+  private ranges() {
+    const starts = new Map<Slot, number>();
+    for (const [name, child] of this.inputs) {
       const before = this.src.version.manifest.needs![name]!.before ?? 0;
-      child.need(this.from - before * child.width, this.to);
+      const from = this.from - before * child.width;
+      starts.set(child, Math.min(from, starts.get(child) ?? Infinity));
     }
+    for (const [child, from] of starts) child.parents.set(this, from);
+    return starts.keys();
+  }
+
+  start() {
+    if (this.state.is !== "live") this.update("filling");
+    for (const [name, p] of Object.entries(this.p.inputs)) this.inputs.set(name, this.ctx.get(p));
+    for (const child of this.ranges()) child.need();
     this.schedule(-Infinity);
+  }
+
+  override shrink() {
+    for (const child of this.ranges()) child.release();
+  }
+
+  async lookup([from, to]: Span, plan: Plan) {
+    const src = this.src;
+    const input: Record<string, Item[]> = Object.create(null);
+    let covers: Span[] = [[from, to]];
+    let state: State = this.state;
+    let next: number | null = null;
+    const results = await Promise.all(Object.entries(plan.inputs).map(async ([name, p]) => {
+      const child = this.ctx.get(p);
+      const before = src.version.manifest.needs![name]!.before ?? 0;
+      const result = await child.query(this.key, [from - before * child.width, to], p);
+      return { name, result, child, before };
+    }));
+    for (const { result } of results) {
+      if (result.next !== null && result.next < to) next = to = result.next;
+    }
+    for (const { name, result, child, before } of results) {
+      const rows = next === null ? result.items : result.items.filter((x) => x.at < to);
+      input[name] = this.prepend(child, from, before, rows);
+      covers = covers.flatMap(([a, b]) => result.covers
+        .filter(([x, y]) => x < b && y > a)
+        .map(([x, y]): Span => [Math.max(a, x), Math.min(b, y)]));
+      if (result.state.is === "down") state = { ...result.state, why: "等待 " + name + "：" + result.state.why };
+    }
+    const rows = await src.calc(this.feed, input);
+    return this.answer(rows.filter((x) => x.at >= from && x.at < to), covers, state, next);
+  }
+
+  private prepend(child: Slot, from: number, before: number, xs: Item[]) {
+    if (!before || child.width || child.feed.from) return xs;
+    return this.ctx.store.read(child.feed, [-Infinity, from], { last: before }).concat(xs);
   }
 
   override schedule(at = Infinity) {
@@ -81,10 +122,7 @@ export class Derived extends Slot {
     for (const [name, child] of this.inputs) {
       const before = this.src.version.manifest.needs![name]!.before ?? 0;
       const xs = await child.materialize([from - before * child.width, to]);
-      if (before && !child.width && !child.feed.from) {
-        const earlier = this.ctx.store.read(child.feed, [-Infinity, from], { last: before });
-        input[name] = earlier.concat(xs);
-      } else input[name] = xs;
+      input[name] = this.prepend(child, from, before, xs);
     }
     const rows = await this.src.calc(this.feed, input);
     return rows.filter((x) => x.at >= from && x.at < to);
@@ -95,7 +133,7 @@ export class Derived extends Slot {
   }
 
   private async compute() {
-    if (!this.ready()) return;
+    if (!this.ready() || this.from === Infinity) return;
     const at = this.dirtyAt;
     const gen = this.generation;
     this.dirtyAt = Infinity;
@@ -106,12 +144,12 @@ export class Derived extends Slot {
       const anchor =
         this.width && !this.recursive ? old.findLast((x) => x.at < at && x.final !== false) : undefined;
       let start = anchor?.at ?? this.from;
-      let rows = await this.calculate(start, this.to);
+      let rows = await this.calculate(start, Infinity);
       // 有限预热还原不了重叠点时，后续必须从原起点重放。
       if (anchor && !agrees(anchor, rows[0])) {
         this.recursive = true;
         start = this.from;
-        rows = await this.calculate(start, this.to);
+        rows = await this.calculate(start, Infinity);
       }
       if (!this.active || gen !== this.generation || !this.ready()) return;
       const baseline = new Map(old.map((x) => [identity(this.type, x), x]));
@@ -144,7 +182,7 @@ export class Derived extends Slot {
     this.src = src;
     this.next = 0;
     this.recursive = false;
-    this.start();
+    if (this.from !== Infinity) this.start();
   }
 
   disconnect() {
@@ -152,6 +190,7 @@ export class Derived extends Slot {
     for (const child of this.inputs.values()) {
       child.parents.delete(this);
       if (!child.wanted) child.stop();
+      else child.release();
     }
     this.inputs.clear();
     this.dirty = false;

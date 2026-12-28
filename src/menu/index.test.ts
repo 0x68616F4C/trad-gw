@@ -42,3 +42,9 @@ test("衍生输入不存在时指出输入名，分格后可以用不同单位",
   expect(() => checkMenu(chart(...Array(33).fill(line)), look)).toThrow(/32/);
   expect(() => checkMenu(chart(), look)).toThrow(/layers/);
 });
+
+test("区间带使用 band@1", () => {
+  const menu = chart({ as: "band", feed });
+  expect(checkMenu(menu, () => ({kind:"band@1",unit:"元"}))).toMatchObject(menu);
+  expect(menuGuide()).toContain("band@1");
+});

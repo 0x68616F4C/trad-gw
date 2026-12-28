@@ -1,0 +1,13 @@
+{
+  "name": "band@1",
+  "fields": {
+    "upper": "number",
+    "mid": "number",
+    "lower": "number"
+  },
+  "lte": [["lower", "mid"], ["mid", "upper"]],
+  "identity": ["at"],
+  "span": "optional",
+  "keep": "all",
+  "staleMs": 7200000
+}

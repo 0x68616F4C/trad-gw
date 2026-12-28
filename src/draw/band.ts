@@ -2,8 +2,8 @@ import { num, type Brush } from "./types";
 import { width } from "./theme";
 export const band: Brush = {
   name: "区间带",
-  about: "画出上轨、中线和下轨",
-  kinds: ["upper/mid/lower"],
+  about: "画出上轨 upper、中线 mid 和下轨 lower",
+  kinds: ["band@1"],
   point: (r) => ({ at: r.at, low: num(r, "lower"), value: num(r, "mid"), high: num(r, "upper") }),
   paint({ g, color, x, y, step }, rows) {
     function path(key: "high" | "low" | "value") {

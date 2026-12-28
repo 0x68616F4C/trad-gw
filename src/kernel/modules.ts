@@ -160,13 +160,20 @@ export function openModules({ store, net, approve, now }: Options) {
   }
   function ready(name: string, manifest: unknown) {
     validate(name, manifest, allowed(name));
-    const current = running.get(name)?.version.manifest;
+    const active = store.active(name);
+    const current = running.get(name)?.version.manifest ??
+      (active ? versions(name).find((v) => v.ver === active)?.manifest : undefined);
+    const inputs = Object.entries(current?.needs ?? {});
     for (const { feed } of hub.list()) {
       if (feed.module !== name) continue;
       const out = manifest.gives[feed.output];
       const old = current?.gives[feed.output];
       if (!Object.hasOwn(manifest.gives, feed.output) || !out || (old && old.kind !== out.kind)) {
         throw Error(`${feed.output} 仍在使用，请保留原产出和种类，或先取消订阅`);
+      }
+      if (inputs.length !== Object.keys(manifest.needs ?? {}).length ||
+          inputs.some(([key, need]) => manifest.needs?.[key]?.kind !== need.kind)) {
+        throw Error(`${feed.output} 仍在使用，请保留 needs 的输入名和种类，或先取消订阅`);
       }
       cleanParams(out.params, feed.params);
     }

@@ -2,6 +2,16 @@ import type { Feed, Item, Span } from "../base/index";
 import { kind, spanOf } from "../kinds/index";
 import type { Source } from "./source";
 
+export const pageSize = 5000;
+
+// 游标只有毫秒，跨页的一组必须完整留给下一页。
+export function pageEnd(items: Item[], left = pageSize) {
+  const next = items[left]?.at;
+  if (next === undefined) return null;
+  if (left === pageSize && items[0]?.at === next) throw Error(`同一毫秒 ${next} 超过 5000 条，请先按时间聚合再查`);
+  return next;
+}
+
 export function order(a: Item, b: Item) {
   return a.at - b.at || Buffer.compare(Buffer.from(a.id ?? ""), Buffer.from(b.id ?? ""));
 }
@@ -60,4 +70,38 @@ export function retryable(error: unknown) {
   if (/HTTP \d{3}\b|清单|批准|许可|请使用|请填写|请删除|拒绝跳转|缩小查询范围/.test(message)) return false;
   // 沙箱转交的底层传输错误来自运行时，中文的请求校验错误不应反复发送。
   return /HTTP (?:请求超过|正文不是 JSON|[a-z][^，]*，请检查请求)/i.test(message);
+}
+
+// 来源只能按时间取。用上一段的密度估算下一段，越过边界的行不入库。
+export async function fillEvents(
+  src: Source, feed: Feed, gaps: Span[], cached: Item[],
+  save: (items: Item[], span: Span, bad: string[]) => void, ended: () => boolean
+) {
+  let index = 0, left = pageSize, step = pageSize;
+  for (const [lo, hi] of gaps) {
+    while (index < cached.length && cached[index]!.at < lo) {
+      if (!left) return cached[index]!.at;
+      left--;
+      index++;
+    }
+    let from = lo;
+    while (from < hi) {
+      const to = Math.min(hi, from + step);
+      const { items, bad } = await src.past(feed, [from, to]);
+      if (ended()) return null;
+      // 缺口里也可能有坏批次留下的好行，合并后同一身份只计一次。
+      const rows = items.filter((x) => x.final !== false);
+      while (index < cached.length && cached[index]!.at < to) rows.push(cached[index++]!);
+      rows.sort(order);
+      const unique = rows.filter((x, i) => !i || order(x, rows[i - 1]!) !== 0);
+      const next = pageEnd(unique, left);
+      if (next !== from) save(next === null ? items : items.filter(x => x.at < next), [from, next ?? to], bad);
+      if (next !== null) return next;
+      left -= unique.length;
+      const estimate = left * (to - from) / Math.max(1, unique.length);
+      step = unique.length ? Math.max(1, Math.min(step * 8, Math.floor(estimate))) : step * 8;
+      from = to;
+    }
+  }
+  return null;
 }

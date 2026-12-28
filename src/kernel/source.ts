@@ -42,7 +42,8 @@ export function openSource({ version, allowed, net, now }: Options) {
   const { module, manifest, n, code } = version;
   // 换版时两个沙箱的 mem 互相独立，各自需要一次 read。
   const gate = { module: module + "@" + n, allowed, goes: manifest.goes ?? { http: [], socket: [] } };
-  const watches = new Set<Watch>();
+  type Subscription = Watch & { delay: number };
+  const watches = new Set<Subscription>();
   let box: Box | undefined;
   let loading: Promise<Box> | undefined;
   let closed = false;
@@ -174,7 +175,7 @@ export function openSource({ version, allowed, net, now }: Options) {
     box?.forget(line);
   }
 
-  async function start(w: Watch) {
+  async function start(w: Subscription) {
     const { feed, on } = w;
     const { live } = spec(feed);
     w.busy = true;
@@ -211,10 +212,12 @@ export function openSource({ version, allowed, net, now }: Options) {
         if (items.length) on.items(items);
         w.next = end + live.every;
       } else on.up();
+      w.delay = 1000;
     } catch (e) {
       if (!watches.has(w)) return;
       w.line = undefined;
-      w.next = now() + 1000;
+      w.next = now() + w.delay;
+      w.delay = Math.min(30000, w.delay * 2);
       on.down(String(e), w.next);
     } finally {
       w.busy = false;
@@ -225,7 +228,7 @@ export function openSource({ version, allowed, net, now }: Options) {
   function follow(feed: Feed, on: Listener) {
     if (closed) throw Error("模块已关闭，请重新启用");
     spec(feed);
-    const w: Watch = { key: feedKey(feed), feed, on: listener(on), next: Infinity };
+    const w: Subscription = { delay: 1000, key: feedKey(feed), feed, on: listener(on), next: Infinity };
     retireWhenFree = false;
     watches.add(w);
     void start(w);

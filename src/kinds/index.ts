@@ -4,6 +4,7 @@ import price from "./price@1.json";
 import book from "./book@1.json";
 import trade from "./trade@1.json";
 import funding from "./funding@1.json";
+import band from "./band@1.json";
 import value from "./value@1.json";
 import flow from "./flow@1.json";
 import liquidation from "./liquidation@1.json";
@@ -23,7 +24,7 @@ export type Kind = {
   staleMs: number;
 };
 
-const list: Kind[] = [candle, price, book, trade, funding, value, flow, liquidation];
+const list: Kind[] = [candle, price, book, trade, funding, value, band, flow, liquidation];
 
 export function kinds(): Kind[] { return structuredClone(list); }
 export function kind(name: string): Kind | null {

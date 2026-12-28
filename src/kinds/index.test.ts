@@ -10,6 +10,7 @@ const cases: Record<string, Record<string, unknown>> = {
   trade: { price: 2, size: 1, side: "buy" },
   funding: { rate: -0.02, hours: 8 },
   value: { value: -1 },
+  band: { upper: 2, mid: 0, lower: -2 },
   flow: { buy: 0, sell: 3 },
   liquidation: { price: 2, size: 1, side: "long" },
 };
@@ -45,7 +46,7 @@ test("大小关系、方向和盘口", () => {
 });
 
 test("收盘时间与 UTC 周一", () => {
-  expect(kinds()).toHaveLength(8);
+  expect(kinds()).toHaveLength(9);
   expect(kind("unknown")).toBeNull();
   const k = kind("candle@1")!;
   const item = { at: 0, known: 1, v: cases.candle };
@@ -65,4 +66,12 @@ test("同毫秒的成交编号必须能无损写入 UTF-8", () => {
   const check = (id: string) => checkItem(trade,{}, {id,at:1,known:1,v:cases.trade});
   expect(check("🐟")).toBeNull();
   for (const id of ["\ud800","\ud801"]) expect(check(id)).toBeTruthy();
+});
+
+test("上下轨可重合，不能反序", () => {
+  const k = kind("band@1")!;
+  const check = (mid: number) => checkItem(k, {}, {at:0,known:0,v:{upper:1,mid,lower:1}});
+  expect(check(1)).toBeNull();
+  expect(check(2)).toContain("upper");
+  expect(check(0)).toContain("lower");
 });

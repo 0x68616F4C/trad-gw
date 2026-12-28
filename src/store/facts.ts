@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { feedKey, feedOf, type Feed, type Item, type Span } from "../base/index";
 
-type ReadOptions = { knownBy?: number; last?: number };
+type ReadOptions = { knownBy?: number; last?: number; first?: number };
 type Row = { at: number; id: string; known: number; v: string; holes: string | null };
 
 function merge(spans: Span[]): Span[] {
@@ -72,20 +72,21 @@ export function facts(db: Database, now: () => number) {
   }).immediate;
 
   const visible = "ver NOT IN (SELECT ver FROM hidden WHERE name=?)";
-  const sql = `
+  const sql = (forward: boolean) => `
     SELECT at,id,known,v,holes FROM fact
     WHERE feed=? AND at>=? AND at<? AND ${visible} AND known<=? AND got<=?
-    ORDER BY at DESC,id DESC,ver DESC,rev DESC`;
+    ORDER BY ${forward ? "at,id" : "at DESC,id DESC"},ver DESC,rev DESC`;
   // 字段名和数据必须来自同一个快照，否则并发扩列时会读到未知下标。
-  const snapshot = db.transaction((feed: Feed, [a,b]: Span, {knownBy = Infinity,last = Infinity}: ReadOptions): Item[] => {
+  const snapshot = db.transaction((feed: Feed, [a,b]: Span, {knownBy = Infinity,last,first}: ReadOptions): Item[] => {
     const key = find.get(feedKey(feed));
-    if (!key || last <= 0) return [];
+    if (first !== undefined && last !== undefined) throw Error("请只选 first 或 last 其中一项");
+    const limit = first ?? last ?? Infinity;
+    if (!key || limit <= 0) return [];
     const names: string[] = JSON.parse(key.fields);
     const out: Item[] = [];
     let prev: Row | undefined;
-    // 主键把优先的版本排在前面，取最近几条时不用遍历整段。
-    // last 提前结束时游标仍在行上，必须释放后再查。
-    const scan = db.prepare<Row,[number,number,number,string,number,number]>(sql);
+    // 只改变时间和身份的顺序，修订始终取最新一版。提前结束时也要释放游标。
+    const scan = db.prepare<Row,[number,number,number,string,number,number]>(sql(first !== undefined));
     try {
       for (const row of scan.iterate(key.id,a,b,feed.module,knownBy,knownBy)) {
         if (prev && prev.at === row.at && prev.id === row.id) continue;
@@ -101,10 +102,10 @@ export function facts(db: Database, now: () => number) {
         const item: Item = { at: row.at, known: row.known, v };
         if (row.id) item.id = row.id;
         out.push(item);
-        if (out.length >= last) break;
+        if (out.length >= limit) break;
       }
     } finally { scan.finalize(); }
-    return out.reverse();
+    return first === undefined ? out.reverse() : out;
   }).deferred;
   function read(feed: Feed, span: Span, options: ReadOptions = {}): Item[] {
     return snapshot(feed,span,options);
@@ -129,7 +130,7 @@ export function facts(db: Database, now: () => number) {
       AND end>? AND start<? ORDER BY start,end`).all(feedKey(feed),feed.module,a,b);
     return merge(rows.map(r => [r.start,r.end]));
   }
-  function covers(feed: Feed) { return ranges(feed,-Infinity,Infinity); }
+  function covers(feed: Feed, [a,b]: Span = [-Infinity,Infinity]) { return ranges(feed,a,b); }
   function gaps(feed: Feed,[a,b]: Span): Span[] {
     const out: Span[] = [];
     for (const [lo,hi] of ranges(feed,a,b)) {
