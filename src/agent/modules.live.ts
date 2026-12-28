@@ -7,7 +7,7 @@ import { launch, type AI } from "./launch";
 
 const hosts = ["www.okx.com", "ws.okx.com"];
 const prompt = (ai: AI) => `只用 gateway 工具，不读文件，不用其他工具。先 find，再分别 guide 取 calc 和 source 写法。
-用 write 先交 rsi 模块，输入 candle@1，按收盘价算 Wilder RSI(14)，给 value@1。再交 okx 模块，给 candles，OKX 现货 BTC-USDT 的 1h、4h、1d UTC K 线，过去和实时都要，try 用 1h。
+用 write 先交 ema 模块，输入 candle@1，按收盘价算 20 期指数均线，给 value@1。再交 okx 模块，给 candles，OKX 现货 BTC-USDT 的 1h、4h、1d UTC K 线，过去和实时都要，try 用 1h。
 已批准 www.okx.com 的公开 K 线 GET 和 ws.okx.com 的公开业务长连接，只用 443 端口，只订阅 K 线。不能登录或交易。
 ${ai === "codex" ? "同一会话限五分钟，每个模块最多交五版。没过就按检查结果修正再交，已上线就停。一个卡住也要试另一个。保持原模块名，不要另起会话。" : "每个模块只交一版，失败也继续另一个，不要补交。"}只汇报各自结果。`;
 
@@ -62,7 +62,7 @@ async function exercise(ai: AI) {
     // 限制在临时内核生效，模型重连也不能多交。
     kernel.modules.submit = async (who, request) => {
       const {name} = request;
-      if (name !== "okx" && name !== "rsi") throw Error("请只交 okx 或 rsi");
+      if (name !== "okx" && name !== "ema") throw Error("请只交 okx 或 ema");
       if (kernel.store.active(name)) throw Error("已上线，请停止提交");
       if (kernel.store.versions(name).length >= max) throw Error("已达版数上限，请停止提交");
       const at = Date.now();
@@ -90,12 +90,12 @@ async function exercise(ai: AI) {
       if(x.type==="item.completed" && x.item?.type==="mcp_tool_call")
         console.log(x.item.tool,x.item.arguments?.topic ?? x.item.arguments?.name ?? "");
     }
-    for(const name of ["rsi","okx"]) {
+    for(const name of ["ema","okx"]) {
       const versions=kernel.store.versions(name);
       console.log(name,versions.length,"次");
       for(const v of versions) console.log(v.at-start,"ms",v.checks);
     }
-    for (const name of ["rsi","okx"]) {
+    for (const name of ["ema","okx"]) {
       const n = kernel.store.versions(name).length;
       expect(n).toBeGreaterThan(0);
       expect(n).toBeLessThanOrEqual(max);
@@ -110,4 +110,4 @@ async function exercise(ai: AI) {
   }
 }
 for(const ai of ["claude","codex"] as const)
-  test.skipIf(process.env.GW_LIVE!=="1")(ai+" 提交 RSI 和公开 K 线",()=>exercise(ai),310000);
+  test.skipIf(process.env.GW_LIVE!=="1")(ai+" 提交均线和公开 K 线",()=>exercise(ai),310000);
