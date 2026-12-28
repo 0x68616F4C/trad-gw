@@ -136,7 +136,7 @@ type Box = {
 };
 ```
 
-- 沙箱规则默认全禁，照 arch.md 第 13 节。试验里跑通的写法在 `/tmp/gw-arch/bun/strict.ts`，25 种越界办法也在那里，全部搬成测试。
+- 沙箱规则默认全禁，照 arch.md 第 13 节。试验里跑通的写法在 `/tmp/gw-arch/bun/strict.ts`，25 种越界办法也在那里，全部搬成测试。macOS 的 sysctl 只放行 `hw.` 开头的硬件参数（Bun 启动要用，换系统版本后要的可能不止一个），进程表连长度也查不到。
 - 一行一条 JSON，走标准输入输出。模块自己 `console.log` 不能弄乱协议。
 - 沙箱里的那一头 `src/box/host.ts` 是**一个文件，不引用别的**，这样 `reads` 只要放行它。代码用 `AsyncFunction` 执行，不当文件加载。
 - history 里的 gw.text 和 gw.json 共用 HTTP 请求和限制，前者返回原文，后者解析 JSON。
@@ -241,6 +241,8 @@ type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number |
 - `query`：没在收的，先取新的再答；在收的，直接答。都写明最新一条是几点的。
 - 换版本：新版先接上，收到东西了才停旧版。30 秒还没收到，就留在旧版并报错。
 
+计算产出有自己的周期时用自己的，否则沿输入名升序的第一项逐层找。供需、图块和标记都通过 `src/base` 的 `firstInput` 选输入，不依赖清单和请求的键顺序。周线从 UTC 周一开始。
+
 **算出来的数据不存盘。** 用同样的代码和同样的输入，随时能再算一遍。`calc` 的 `output` 是本次要算的产出名，每次只返回这一样。用到时现算：要哪一段，就往前多取 `before` 条喂进去。输入来了新的，最多每 250 毫秒重算一次最后那几条。`known` 由内核填：用到的输入里最晚的那个。上面断了，下面也写断了，说明在等谁。绕圈的、种类对不上的，接线时就拒绝。
 
 ## 第 4 层　模块，`src/kernel/modules.ts` `src/kernel/check.ts` `src/kernel/permit.ts`
@@ -289,13 +291,14 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 - 无周期订阅的 `state` 推送带 `covers` 快照，替换图块订阅范围内的旧覆盖。仅在 `live` 时，图块从 `since` 延到视窗右边，省略时延长末段，`null` 表示已发现抽样、不可延长。显示延长不写进查询或磁盘。
 - 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。
 - 块不在窗口里（接法说的）就不给它数据、也不算有人在用，最后一人离开后仍等 30 秒再停。还在但看不见时照常收，暂停画图和终端输出。
-- 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核填，存的是原话加位置，显示时现填。
+- 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核在标记时按原周期填好，连同原话和位置一起存。数值以后不变，缺值保留“—”。跨周期显示时注明原周期，位置对齐到目标周期的起点。
 
 内核的一生，`src/kernel/main.ts`：
 
 - 同一个 `GW_HOME` 只能有一个内核。用一个独占的 SQLite 锁文件，进程死了锁自动没。
 - 除 desk 外，客人连不上就自己把内核拉起来（脱离终端），最多等 3 秒。几个客人同时拉，只有一个成。
-- 客人的 `build` 和内核不一样：请旧内核收尾退出，再起新的。
+- 打包版 `build` 以 13 位打包时间（毫秒）开头，连字符后是 UUID，按字符串升序比较。新客人比内核新才要求替换，旧客人直接接入新版。交接时在内核锁里给新版留一秒启动时间，超时后允许旧版重新启动。
+- 开发版没有可比较的时间，首次连接时版本不同仍换内核。已连过的客人重连时跟随内核。desk 必须同版，不参与升级。
 - `runKernel(build, ready)` 只在赢得锁、门开始监听后调用一次 `ready()`。应用层在这个回调里起一个 `gw desk`，内核运行期间接法意外退出就补起，内核退出时一起停。
 - desk 不算客人，不启动或替换内核。连不上就退出，连上后等 `client.gone` 再退出。下次 gw 或 gw mcp 启动内核时，由新内核所在进程重新启动 desk。
 - 没有客人、没有一直收，10 分钟后自己退。收到 SIGTERM，1 秒内收尾。
@@ -330,7 +333,8 @@ mouse: { kind: "down" | "move" | "up" | "wheel"; x; y; button; dx?; dy?; shift; 
 type Desk = {
   name: string;
   env: string[];  // 让 AI 会话转交给 gw mcp 的位置变量名
-  open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
+  recovery?: { title: string; details: string; state(): boolean; set(on: boolean): void };
+  open(o: { env?: Record<string,string>; argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
   watch(f: (where: string, here: boolean, visible: boolean) => void, baseline?: () => Promise<Map<string, boolean>>): () => void;
@@ -342,6 +346,10 @@ type Desk = {
 接法启动和事件流重连时先用 `find` 取块的位置和 `here`。首份快照只报已知位置的差异，假定在的块都看得见，因此一直在后台的也要重报。此后只报变化，疑似消失再取一次快照确认。快照失败、事件流或接法断开时保留在不在，恢复可见。
 
 Rex 的 `session.view` 里，所有窗口的块都在，只有 `active_window_id` 指向的窗口看得见。找不到当前窗口时按全部看得见处理。假界面用 `place(id, here, visible = here)` 模拟。
+
+打包版在 Rex 内通过 OSC 7577 报告恢复命令。开始页是 `[gw 绝对路径]`，图块是 `[gw 绝对路径, "block", 编号]`。只有用户设置过 `GW_HOME` 时，接法才通过 `rex split/run --env=GW_HOME=绝对路径` 把目录随终端保存，不套 env 程序。
+
+有图且未启用恢复时，在已有行情页提示按 S。没有 `recovery` 能力的界面不显示提示和开关。设置页先展示配置路径和两条规则，用户选择开启后才写。配置取 `REX_CONFIG`，否则取 `$XDG_CONFIG_HOME/rex/init.lua` 或 `~/.config/rex/init.lua`。只信任指定绝对路径的开始页（`resume.trust.gw`）及 `block` 加一个 ID（`resume.trust.gw-block`），gw 入口只接受正整数编号。按 [Rex 恢复规则](https://www.superlogical.com/rex/docs/customize/resume-rules.md) 用 `rex config check` 校验、`rex config reload` 生效。关闭只移除原样片段；原来没有文件且没有其他内容时删掉新文件。遇到符号链接、只读文件、规则冲突或片段被改，保留原文并提示核对。
 
 一份接法管整台 Rex，不是管一个会话：用户在哪个会话里开的图都算。`open` 开在 `beside` 所在的那个会话。
 

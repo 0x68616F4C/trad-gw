@@ -95,3 +95,13 @@ test("发现漏报后，新到的事件照样画得出来，中间仍算没收�
   s.state={...s.state,covers:[[0,200]]};
   expect(s.visible({from:0,to:1000}).covers).toEqual([[0,200],[500,501]]);
 });
+
+test("多个输入按名字选首个周期，换键顺序不改变周对齐",()=>{
+  const bar=(period:string)=>({module:"m",output:"v",params:{period}});
+  const a=bar("1w"),z=bar("1m");
+  for(const from of [{z,a},{a,z}]){
+    const s=new Series({module:"calc",output:"v",params:{},from},{kind:"value@1",params:{}},1);
+    expect(s.period).toBe(604800000);
+    expect(s.weekly).toBeTrue();
+  }
+});

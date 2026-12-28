@@ -16,10 +16,10 @@ export function fakeDesk(): Desk & { place(id: string, here: boolean, visible?: 
     name: "fake",
     env: ["GW_FAKE_BLOCK"],
     place,
-    async open({ argv }) {
+    async open({ argv, env }) {
       const id = "fake:" + crypto.randomUUID();
       const child = Bun.spawn(argv, {
-        env: { ...process.env, GW_FAKE_BLOCK: id },
+        env: { ...process.env, ...env, GW_FAKE_BLOCK: id },
         stdio: ["ignore", "ignore", "ignore"],
       });
       children.set(id, child);

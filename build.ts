@@ -18,7 +18,7 @@ try {
     else await import(${source("app/main.ts")});`);
   const result=Bun.spawnSync([process.execPath,"build",entry,"--compile","--outfile","dist/gw",
     "--no-compile-autoload-bunfig","--no-compile-autoload-dotenv",
-    "--define","process.env.GW_BUILD="+JSON.stringify(crypto.randomUUID())],
+    "--define","process.env.GW_BUILD="+JSON.stringify(Date.now()+"-"+crypto.randomUUID())],
     {cwd:import.meta.dir,stdio:["ignore","inherit","inherit"]});
   if(!result.success)throw Error("请检查打包入口和本机依赖");
 } finally {rmSync(tmp,{recursive:true,force:true})}

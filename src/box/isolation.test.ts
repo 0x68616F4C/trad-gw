@@ -53,3 +53,22 @@ test("只向系统查询自身权限，不访问设备、共享内存或实际�
   try {expect(await box.calc(args)).toEqual(Array(9).fill(1))}
   finally {await box.close()}
 });
+
+test("原生沙箱拒绝进程表长度查询，允许 Bun 读取兼容页大小",async()=>{
+  const code=`
+    import {dlopen,ptr} from "bun:ffi";
+    const {symbols:{sysctl,sysctlbyname}}=dlopen("/usr/lib/libSystem.B.dylib",{
+      sysctl:{args:["ptr","u32","ptr","ptr","ptr","u64"],returns:"i32"},
+      sysctlbyname:{args:["cstring","ptr","ptr","ptr","u64"],returns:"i32"}
+    });
+    for await(const bytes of Bun.stdin.stream()){
+      const {id}=JSON.parse(new TextDecoder().decode(bytes));
+      const size=new BigUint64Array(1),all=new Int32Array([1,14,0]);
+      const result=[sysctl(ptr(all),3,null,ptr(size),null,0),
+        sysctlbyname(Buffer.from("hw.pagesize_compat\\0"),null,ptr(size),null,0)];
+      console.log(JSON.stringify({id,result}));
+    }`;
+  const box=await openBox({exec:[process.execPath,"-e",code],reads:[]});
+  try {expect(await box.calc(args)).toEqual([-1,0])}
+  finally {await box.close()}
+});

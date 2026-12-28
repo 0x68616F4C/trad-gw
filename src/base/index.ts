@@ -68,9 +68,15 @@ export function noteKey(feed: Feed): string {
   return feedKey(strip(feed));
 }
 
+export function firstInput<T>(inputs?: Record<string,T>): T | undefined {
+  if (!inputs) return;
+  const key = Object.keys(inputs).sort()[0];
+  return key === undefined ? undefined : inputs[key];
+}
+
 export function sourcePeriod(feed: Feed): string | undefined {
   const {period} = feed.params;
   if (typeof period === "string" && spanMs(period)) return period;
-  const input = Object.values(feed.from ?? {})[0];
+  const input = firstInput(feed.from);
   return input && sourcePeriod(input);
 }

@@ -1,6 +1,7 @@
 import {launch,status,type AI} from "../agent";
 import {gatewayArgv,gatewayHome,type Client,type Found} from "../door";
 import type {Term} from "../term";
+import type {Recovery} from "../desk";
 import {settings} from "./settings";
 import {Editor,Page} from "./page";
 import okx from "./starters/okx.json";
@@ -23,11 +24,10 @@ const agents:AI[]=["codex","claude"];
 const names=["Codex","Claude Code","自带 OKX"];
 const states={off:"已停",live:"在收",filling:"补历史",down:"断开",error:"出错"};
 
-type Options={home?:string;path?:string;env:string[]};
+type Options={recovery?:Recovery;home?:string;path?:string;env:string[]};
 
-export async function start(c:Client,t:Term,{home,path,env}:Options){
+export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
   const exec=gatewayArgv();
-  if(home||process.env.GW_HOME)exec.unshift("/usr/bin/env","GW_HOME="+gatewayHome(home));
   const done=Promise.withResolvers<void>();
   const page=new Page(t),prompt=new Editor(),session=new Editor();
   let market=okx,coin="BTC",period="1h",ai=2;
@@ -57,7 +57,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
   }
   let configuring=false;
   function back(){void run(async()=>{if(dashboard)await refresh(true);screen(dashboard)})}
-  const options=settings(c,page,gatewayHome(home),run,back,home);
+  const options=settings(c,page,gatewayHome(home),run,back,home,recovery);
   function configure(){
     void run(async()=>{await options.load();screen(dashboard);configuring=true});
   }
@@ -191,6 +191,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
   }
   function manage(){
     page.buttons("",["新建行情","刷新"],0,i=>i?void run(()=>refresh(true)):screen(false));
+    if(found.blocks.length&&recovery&&!options.enabled())page.note("重启后想回到这些图？按 S 在设置里开启自动恢复。",page.muted);
     page.line();page.note("模块",page.accent,true);
     if(!found.modules.length)page.note("还没有模块",page.muted);
     for(const m of found.modules){

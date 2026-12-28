@@ -1,6 +1,12 @@
 import type { Feed, Item, Manifest, Span } from "../base";
 import type { Menu } from "../menu";
 
+// 开发版没有可比较的时间，沿用不同版本就切换的约定。
+export function older(guest:string, running:string) {
+  const stamp = /^\d{13}-/;
+  return stamp.test(guest) && stamp.test(running) && guest < running;
+}
+
 export type Role = "agent" | "block" | "start" | "desk";
 export type Hello = { as: Role; build: string; where?: string; block?: string; read?: boolean };
 export type Id = string | number;

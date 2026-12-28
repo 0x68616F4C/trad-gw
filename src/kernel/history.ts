@@ -1,4 +1,4 @@
-import type { Feed, Item, Span } from "../base/index";
+import { sourcePeriod, type Feed, type Item, type Span } from "../base/index";
 import { identity, kind, spanOf, type Kind } from "../kinds/index";
 import type { Source } from "./source";
 
@@ -40,7 +40,7 @@ export function* runs(items: Item[], width: number) {
 
 export function align(feed: Feed, time: number, width: number) {
   if (!width) return time;
-  const offset = String(feed.params.period).endsWith("w") ? 4 * 86400000 : 0;
+  const offset = sourcePeriod(feed)?.endsWith("w") ? 4 * 86400000 : 0;
   return Math.floor((time - offset) / width) * width + offset;
 }
 

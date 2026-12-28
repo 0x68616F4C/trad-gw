@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import type { Store } from "../store";
 import {
-  authorize, bool, hello, id, lines, number, opening, outbox, strings, word,
+  authorize, bool, older, hello, id, lines, number, opening, outbox, strings, word,
   type Hello, type Id, type Row,
 } from "../door";
 import type { Modules } from "./modules";
@@ -63,8 +63,8 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     const send=box.send;
     function join(x:Row) {
       h=hello(x);
-      if (h.build!==build) {
-        if (h.as==="desk") throw Error("窗口服务版本不同，请重开网关");
+      if (h.as==="desk" && h.build!==build) throw Error("窗口服务版本不同，请重开网关");
+      if (h.build!==build && !older(h.build,build)) {
         send({do:"welcome",build});
         return;
       }

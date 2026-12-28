@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { recovery } from "./rex/resume";
 import type { Baseline, Desk } from "./index";
 
 export const positionEnv = ["REX_BLOCK"];
@@ -220,10 +221,12 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
   return {
     name: "rex",
     env: positionEnv,
+    recovery: Bun.main.startsWith("/$bunfs/") && block.test(process.env.REX_BLOCK ?? "") ? recovery(process.execPath) : undefined,
     here(env) { return env.REX_BLOCK && block.test(env.REX_BLOCK) ? env.REX_BLOCK : null; },
-    async open({ argv, label, beside, side = "right" }) {
+    async open({ argv, env, label, beside, side = "right" }) {
       if (!argv[0]) throw new Error("请在 argv 里指定要运行的程序");
-      const run = ["--json", "--focus=false", "--shell=none", "--label=" + label, "--", ...argv];
+      const vars = Object.entries(env ?? {}).map(([key,value]) => "--env=" + key + "=" + value);
+      const run = ["--json", "--focus=false", "--shell=none", "--label=" + label, ...vars, "--", ...argv];
       let output;
       if (beside && block.test(beside)) {
         try {

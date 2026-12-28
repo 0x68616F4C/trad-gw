@@ -68,6 +68,6 @@ if (!role) {
     const {openTerm}=await import("../term");
     const {start}=await import("./start");
     const term=await openTerm();
-    try {await start(c,term,{env:ui.env})} finally {term.close()}
+    try {await start(c,term,{env:ui.env,recovery:ui.recovery})} finally {term.close()}
   } finally {c.close()}
 }

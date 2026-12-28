@@ -53,3 +53,28 @@ test("十起一活、强杀后重起、换版后老客人也接回来，终止�
     rmSync(home,{recursive:true,force:true});
   }
 },9000);
+
+test("十个新旧客人同时接入只升级一次，迟来的旧客人不能降级",async()=>{
+  const home=mkdtempSync("/tmp/gw-builds-");
+  const argv=[process.execPath,import.meta.dir+"/main.ts"];
+  const a="1700000000000-old",b="1700000000001-new";
+  const clients:Client[]=[];
+  async function guest(build:string){
+    const c=await connect({as:"agent",build},{home,argv});
+    clients.push(c);
+    return c;
+  }
+  try {
+    await guest(a);
+    await Promise.all(Array.from({length:10},(_,i)=>guest(i%2?a:b)));
+    const old=await guest(a);
+    expect(old.build).toBe(b);
+    expect(await old.call({do:"find"})).toHaveProperty("blocks");
+    expect(readFileSync(home+"/kernel.log","utf8").match(/启动 /g)).toHaveLength(2);
+  }finally{
+    for(const c of clients)c.close();
+    if(existsSync(home+"/kernel.pid"))process.kill(Number(readFileSync(home+"/kernel.pid","utf8")),"SIGTERM");
+    for(let i=0;i<100&&existsSync(home+"/kernel.pid");i++)await Bun.sleep(10);
+    rmSync(home,{recursive:true,force:true});
+  }
+});

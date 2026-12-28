@@ -1,5 +1,6 @@
 import {lstatSync,readdirSync} from "node:fs";
 import {join} from "node:path";
+import type {Recovery} from "../desk";
 import type {Feed} from "../base";
 import type {Client,Found,Result} from "../door";
 import {login} from "./login";
@@ -27,11 +28,13 @@ export function affected(blocks:Found["blocks"],name:string){
     .map(b=>b.block+" "+b.menu.title);
 }
 
-export function settings(c:Client,page:Page,home:string,run:(f:()=>Promise<void>)=>void,back:()=>void,root?:string){
+export function settings(c:Client,page:Page,home:string,run:(f:()=>Promise<void>)=>void,back:()=>void,root?:string,recovery?:Recovery){
   const job=login(home,root);
   let data:Result<"settings">,found:Found,red=false,disk="",auto="off",confirm="";
+  let enabled=recovery?.state() ?? false;
   async function load(){
     const [info,list,color]=await Promise.all([c.call({do:"settings"}),c.call({do:"find"}),c.call({do:"setting",key:"colors"})]);
+    enabled=recovery?.state() ?? false;
     auto=job.state();
     disk=usage(home);
     data=info;found=list;red=color==="red";confirm="";
@@ -39,6 +42,14 @@ export function settings(c:Client,page:Page,home:string,run:(f:()=>Promise<void>
   function draw(){
     page.buttons("",["返回","刷新"],-1,i=>i?run(load):back());
     page.line();
+    if(recovery){
+      page.note(recovery.title,page.accent,true);
+      for(const line of recovery.details.split("\n"))page.note(line,page.muted);
+      page.buttons("",["关","开"],Number(enabled),i=>run(async()=>{
+        try{recovery.set(!!i)}finally{enabled=recovery.state()}
+      }));
+      page.line();
+    }
     page.note("硬盘占用  "+disk+"   ·   行情库、日志和导出文件",page.accent,true);
     page.note("一直收着  "+(data.kept.length?data.kept.length+" 份":"暂无"),page.muted);
     for(const f of data.kept)page.note("  "+[f.module,f.output,...Object.values(f.params)].join("  "));
@@ -74,5 +85,5 @@ export function settings(c:Client,page:Page,home:string,run:(f:()=>Promise<void>
       });
     }
   }
-  return {load,draw};
+  return {load,draw,enabled:()=>enabled};
 }
