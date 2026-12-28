@@ -5,7 +5,7 @@ import { type Approver, openModules } from "./modules";
 import { openFake } from "../../test/fake/index";
 
 const ask = { name: "reader", title: "行情", hosts: ["market.test"], why: "取历史" };
-test("三次批准串行，拒绝和弹不了不留记录", async () => {
+test("三次批准串行，拒绝留事件，弹不了不留记录", async () => {
   const store = openStore(":memory:");
   const net = openNet();
   let busy = 0;
@@ -27,8 +27,9 @@ test("三次批准串行，拒绝和弹不了不留记录", async () => {
     expect(store.permits("m1")[0]?.host).toBe("market.test");
     expect(store.permits("m2")).toHaveLength(0);
     expect(store.permits("m3")).toHaveLength(0);
-    expect(store.events()).toHaveLength(1);
+    expect(store.events()).toHaveLength(2);
     expect(store.events()[0]?.action).toContain("market.test");
+    expect(store.events()[1]?.action).toContain("拒绝 m2");
   } finally {
     await m.close();
     net.close();

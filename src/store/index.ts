@@ -15,14 +15,35 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
   try {
     db.run("PRAGMA busy_timeout=2000");
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
-    if (version > 4) throw Error(`数据库格式为 ${version}，当前只支持格式 4，请升级网关后再打开`);
-    if (version > 0 && version < 4) throw Error(`数据库格式为 ${version}，当前只支持格式 4，请删掉重来`);
+    if (version > 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请升级网关后再打开`);
+    if (version > 0 && version < 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请删掉重来`);
     if (!readonly) {
       db.exec(schema);
-      if (!version) db.run("PRAGMA user_version=4");
+      if (!version) db.run("PRAGMA user_version=5");
     }
+    const data = facts(db, now, readonly);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const day = 86400000;
+    function prune(cutoff = now() - 90 * day) {
+      // 每批独立提交，把下一轮留给行情和其他请求。
+      let more = false;
+      try {
+        more = db.query(`
+          DELETE FROM event WHERE seq IN
+            (SELECT seq FROM event WHERE machine=1 AND at<? LIMIT 256)`).run(cutoff).changes === 256;
+      } catch (error) {
+        console.error("清理旧事件失败，请检查磁盘空间和写权限，明天重试", error);
+      }
+      timer = more ? setTimeout(() => prune(cutoff), 1) : setTimeout(prune, day);
+      timer.unref();
+    }
+    if (!readonly) prune();
     return {
-      ...facts(db, now, readonly),
+      ...data,
+      close() {
+        clearTimeout(timer);
+        data.close();
+      },
       ...modules(db, now),
       ...notes(db, now),
     };

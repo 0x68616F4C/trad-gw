@@ -16,7 +16,7 @@ export function issues(store: Store, now: () => number, wake: (at: number) => vo
         reasons.delete(why);
         const message = why + "（一分钟内 " + item.count + " 条）";
         if (!all && item.notify) item.notify(key + " " + message);
-        else store.event(key, message);
+        else store.event(key, message, "machine");
       }
       if (!reasons.size) pending.delete(key);
     }

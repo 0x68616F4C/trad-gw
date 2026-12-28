@@ -63,8 +63,8 @@ export function notes(db: Database, now: () => number) {
     )
       .all(name).map((r) => ({ at: r.at, snapshot: JSON.parse(r.snapshot) as Idea }));
   }
-  function event(who: string, action: string) {
-    db.query("INSERT INTO event(who,at,action) VALUES(?,?,?)").run(who, now(), action);
+  function event(who: string, action: string, kind: "action" | "machine" = "action") {
+    db.query("INSERT INTO event(who,at,action,machine) VALUES(?,?,?,?)").run(who, now(), action, Number(kind === "machine"));
   }
   function events(prefix = "", limit?: number) {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {

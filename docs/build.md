@@ -108,7 +108,7 @@ openStore(file: string, now?: () => number): Store
 - 排法：`fact` 不要另外的索引，主键就是存放顺序（`WITHOUT ROWID`）。值存成数组，不带字段名；字段名按顺序记在 `feed` 那一行里，所以这一层不用认识种类，文件自己说得清自己。
 - 特征：进程随时被 `kill -9`，重开后不坏，最多丢最后一批。
 - 100 万条 K 线，读其中一段 3,000 条在 20 毫秒以内。
-- 事件表只加不改，每条写明谁、什么时候、做了什么。
+- 事件写明谁、什么时候、做了什么。批准、拒绝、提交、启用、停用、退回永久留。机器报错、坏行汇总、核对结果留 90 天，启动时和之后每天分批清理。
 
 ## 第 2 层之二　沙箱，`src/box`
 
@@ -266,9 +266,9 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 | 实时通不通 | 接上，最多等 30 秒，收到 3 批就够。轮询间隔 ≥ 15 秒只等 1 批，种类标了 `rare: true` 表示长期无记录也正常，空历史的新鲜度和只有确认无报错的实时检查记没查到。共用连接时按 read 返回的产出名区分原文。录下来读两遍，结果一样；`at` 对得上现在这一根 | 收到的原文前 300 个字，和读出来的东西 |
 | 前后对不对得上 | 实时给的走完的那根，和补来的一样。30 秒里没有走完的，写没查到；上线后头一次走完时再查一次 | 两边各是多少 |
 
-- 每一版都留着，不管过没过。上线的只有一版。退回 = 把后面的收起来，用那一版。
+- 每一版都留着，不管过没过。上线的只有一版。退回 = 把后面的收起来，用那一版。上线和退回都要和所有上线过的取数版本核对，同名产出的种类和单位不能变，删掉再加回来也一样。
 - 5 分钟里崩 3 次，停掉这个模块并写明原因。
-- 一次只弹一个批准窗口，其余排队。批准的域名写进许可表和事件表。没批准的那次，什么都不留。
+- 一次只弹一个批准窗口，其余排队。批准的域名写进许可表和事件表。明确拒绝只写事件，不授予许可。无法弹窗不记为拒绝。
 
 ## 第 5 层　门，`src/door` `src/kernel/`
 
@@ -322,11 +322,13 @@ type Desk = {
   open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
-  watch(f: (where: string, here: boolean) => void): () => void;     // 有变化才说
+  watch(f: (where: string, here: boolean) => void, baseline?: () => Promise<Map<string, boolean>>): () => void;
   badge(where: string, s: "blocked" | "none", msg?: string): Promise<void>;
   here(env: Record<string, string | undefined>): string | null;     // 我在哪一格
 };
 ```
+
+接法启动和事件流重连时先用 `find` 取块的位置和可见性，首份快照只报已知位置的差异，此后只报变化。快照失败不报。
 
 一份接法管整台 Rex，不是管一个会话：用户在哪个会话里开的图都算。`open` 开在 `beside` 所在的那个会话。
 
@@ -364,6 +366,8 @@ menuGuide(): string            // 讲给 AI 听的说明，从 src/draw 的层�
 
 `find` 的每个模块有 `versions: { n, ok, at, live }[]`，最近 20 版，新版在前。ok 表示检查通过且未收起，live 表示正在用。顶层 `sessions: { session, marks }[]` 只列还有标记的会话，最近标记的在前。AI 的文字摘要不展开这两项。
 
+`find` 按会话位置隔离块标题，但本机客人自报的 `where` 不能用来认证身份。
+
 `show` 摆一块新的：内核存菜单、分编号，请接法开 `gw block <编号>`，放在说话的那个会话旁边。已经有好几块时，接着最后一块往下排，不把会话挤没。
 
 ## 第 7 层　给 AI 用的，`src/agent`
@@ -378,7 +382,7 @@ src/agent/launch.ts     怎么开一个 Claude Code 或 Codex：找得到吗、�
 
 - 工具照 arch.md 第 16、17 节，字句照第 19 节的草稿。`find query guide draft propose write show mark switch`，`--read` 只留 `find query guide draft`。
 - 一次调用最多 45 秒，到 40 秒还没好就回“还在查，用 draft 看结果”。
-- `query` 带 `save: true`：写成 CSV 放 `GW_HOME/tmp`，回路径、列名、条数、从几点到几点。一天后内核清掉。
+- `query` 带 `save: true`：写成 CSV 放 `GW_HOME/tmp`，回路径、列名、条数、从几点到几点。一天后内核清掉。分页下载只核对开始和结束的模块版号，两页之间换版又换回来检测不到。
 - 每次都写明最新一条是几点的；没在收的、旧了的、那段没收过的，写在最前面。
 - 会话里自带的工具一个不关；沙箱和问不问，跟着用户自己的设置，不加任何开关。
 - 只把网关的工具事先放行：Claude Code 用 `--allowedTools mcp__gateway`，Codex 用 `default_tools_approval_mode="approve"`。

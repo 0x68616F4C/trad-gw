@@ -69,3 +69,24 @@ test("会话转交位置变量名，不把当前位置写进启动命令", async
   const args = launch("codex","查看行情",{exec:["gw"]});
   expect(args).toContain('mcp_servers.gateway.env_vars=["GW_HOME","REX_BLOCK"]');
 });
+
+test("首份快照失败不报关闭，重连再读基线，只报告已知位置的差异", async () => {
+  const seen: [string, boolean][] = [];
+  const done = Promise.withResolvers<void>();
+  let attempts = 0;
+  async function* stream() {
+    yield "";
+    if (attempts >= 3) done.resolve();
+  }
+  const stop = observe(stream, async () => {
+    if (attempts === 1) throw Error("快照失败");
+    return new Set([id, "无关位置"]);
+  }, (where, here) => seen.push([where, here]), async () => {
+    attempts++;
+    return new Map([[id, attempts === 3], ["已关", attempts !== 3]]);
+  });
+  try {
+    await done.promise;
+    expect(seen).toEqual([[id, true], ["已关", false]]);
+  } finally { stop(); }
+});

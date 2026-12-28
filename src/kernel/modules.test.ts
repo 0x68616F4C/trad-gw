@@ -348,3 +348,23 @@ test("新版加默认参数不能把原订阅留在另一个键上",async()=>{
   expect(result.live).toBeFalse();
   expect(result.checks.at(-1)?.say).toContain("参数");
 });
+
+test("删掉再加回的取数产出核对所有上线版，含收起版，不含草稿", async () => {
+  const {m,store}=setup();
+  store.permit("fake","market.test");
+  const spec=(unit:string)=>({...manifest,gives:{candles:{...manifest.gives.candles!,unit}}});
+  const save=(manifest:Manifest)=>store.saveVersion({manifest,code,author:"用户",checks:[{ok:true}]});
+  store.activate("fake",save(spec("USDT")));
+  store.activate("fake",save({...manifest,gives:{book:manifest.gives.book!}}));
+  const send=(unit:string)=>m.submit("会话",{name:"fake",manifest:spec(unit),code});
+  const bad=await send("元");
+  expect(bad.checks.at(-1)?.say).toContain("单位");
+  expect(bad.live).toBeFalse();
+  store.hide("fake",1);
+  const draft=save(spec("元"));
+  const current=save({...manifest,gives:{book:manifest.gives.book!}});
+  store.activate("fake",current);
+  expect(()=>m.rollback("用户","fake",draft)).toThrow("单位");
+  expect(store.active("fake")).toBe(current);
+  expect((await send("USDT")).live).toBeTrue();
+});

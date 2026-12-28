@@ -37,21 +37,21 @@ test("批量连续、乱序、桥接和重复只留每版自己的并集", () =>
     }
   }));
 
-test("新文件标明格式 4", () =>
+test("新文件标明格式 5", () =>
   disk((file, db) => {
     openStore(file).close();
-    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 5 });
   }));
 
 test("只读和可写都拒绝未来格式，不建表", () =>
   disk((file, db) => {
-    db.run("PRAGMA user_version=5");
-    expect(() => openStore(file).close()).toThrow(/格式.*5.*升级/);
-    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*5.*升级/);
+    db.run("PRAGMA user_version=6");
+    expect(() => openStore(file).close()).toThrow(/格式.*6.*升级/);
+    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*6.*升级/);
     expect(db.query("SELECT name FROM sqlite_master").all()).toEqual([]);
   }));
 
-test.each([1,2,3])("旧格式 %i 不能被误当成新格式", (version) =>
+test.each([1,2,3,4])("旧格式 %i 不能被误当成新格式", (version) =>
   disk((file, db) => {
     db.run(`PRAGMA user_version=${version}`);
     expect(() => openStore(file).close()).toThrow(/格式.*请删掉重来/);

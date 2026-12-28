@@ -39,9 +39,15 @@ export function fakeDesk(): Desk & { place(id: string, here: boolean): void } {
     async front() {},
     async badge() {},
     here(env) { return env.GW_FAKE_BLOCK || null; },
-    watch(f) {
-      listeners.add(f);
-      return () => { listeners.delete(f); };
+    watch(f, baseline) {
+      let stopped = false;
+      if (!baseline) listeners.add(f);
+      else void baseline().then(saved => {
+        if (stopped) return;
+        listeners.add(f);
+        for (const [id, here] of saved) if (visible.has(id) !== here) f(id, !here);
+      }).catch(() => {});
+      return () => { stopped = true; listeners.delete(f); };
     },
   };
 }

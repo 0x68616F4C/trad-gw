@@ -72,6 +72,12 @@ export function modules(db: Database, now: () => number) {
     ).get(name, ver);
     return row ? JSON.parse(row.manifest) as Manifest : undefined;
   }
+  function published(name: string) {
+    return db.query<{ manifest: string }, [string]>(`
+      SELECT manifest FROM version WHERE name=?1 AND ver IN
+        (SELECT active FROM module WHERE name=?1)`).all(name)
+      .map(row => JSON.parse(row.manifest) as Manifest);
+  }
   function active(name: string) {
     // 只从实际启用过的版本回退，草稿可能还没通过检查。
     return db.query<{ active: number }, [string, string]>(`
@@ -106,6 +112,7 @@ export function modules(db: Database, now: () => number) {
     setChecks,
     versions,
     recentVersions,
+    published,
     manifest,
     active,
     activate,

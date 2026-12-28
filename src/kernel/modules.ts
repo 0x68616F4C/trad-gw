@@ -40,8 +40,9 @@ export function openModules({ store, net, approve, now }: Options) {
     errors.set(state.name, state.errors);
   }
 
-  function event(who: string, name: string, op: string, data: object = {}) {
-    store.event(who, "模块 " + JSON.stringify({ name, op, ...data }));
+  function event(who: string, name: string, op: string, data?: object) {
+    const kind = op === "错误" || op === "核对" ? "machine" : "action";
+    store.event(who, "模块 " + JSON.stringify({ name, op, ...data }), kind);
   }
   function error(name: string, why: string) {
     if (closing.signal.aborted) return;
@@ -163,7 +164,7 @@ export function openModules({ store, net, approve, now }: Options) {
     const active = store.active(name);
     const current = running.get(name)?.version.manifest ??
       (active ? store.manifest(name, active) : undefined);
-    compatible(current, manifest, hub.list());
+    compatible(store.published(name), current, manifest, hub.list());
   }
   function start(who: string, name: string) {
     const n = store.active(name);

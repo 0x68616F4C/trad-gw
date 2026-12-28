@@ -290,7 +290,7 @@ export class External extends Slot {
     this.candidate.watch.stop(true);
     this.candidate = undefined;
     const why = "新版 30 秒没有数据，保留旧版，请检查订阅";
-    this.ctx.store.event(this.key, why);
+    this.ctx.store.event(this.key, why, "machine");
     this.update(this.state.is, why, this.state.retryAt);
   }
 

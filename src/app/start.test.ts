@@ -116,7 +116,7 @@ test("管理页能停启、跳过坏版本回退、聚焦图和按会话清标�
   store.close();
   const kernel=openKernel({home,build:"dev",approve:async()=>"no"});
   let front="";
-  const desk=await connect({as:"desk",build:"dev"},{home,desk:{...fakeDesk(),async front(id){front=id}}});
+  const desk=await connect({as:"desk",build:"dev"},{home,desk:{...fakeDesk(),watch:()=>()=>{},async front(id){front=id}}});
   const c=await connect({as:"start",build:"dev"},{home});
   const ui=await terminal();
   const running=start(c,ui.term,{home,path:home,env:fakeDesk().env});

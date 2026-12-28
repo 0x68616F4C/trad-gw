@@ -50,7 +50,10 @@ export function proposals(store: Store, approve: Approver) {
         const fresh = missing();
         if (!fresh.length) return ready;
         const reply = await approve({ module, title, why, hosts: [...fresh] }).catch(() => "cannot");
-        if (reply === "no") return { ok: false, say: "用户没有同意，请停止提交" };
+        if (reply === "no") {
+          store.event(who, `拒绝 ${module} 访问 ${fresh.join("、")}`);
+          return { ok: false, say: "用户没有同意，请停止提交" };
+        }
         if (reply !== "yes") return { ok: false, say: "无法弹出批准窗口，请在本机重新申请" };
         for (const domain of fresh) store.permit(module, domain);
         const say = `批准 ${module} 访问 ${fresh.join("、")}`;
@@ -147,12 +150,15 @@ export function validate(name: string, x: unknown, allowed: ReadonlySet<string>)
   for (const [key, v] of Object.entries(x.gives)) output(v, "gives." + key, !!x.needs);
 }
 
-export function compatible(current: Manifest | undefined, manifest: Manifest, slots: { feed: Feed }[]) {
+export function compatible(published: Manifest[], current: Manifest | undefined, manifest: Manifest, slots: { feed: Feed }[]) {
   // 已落盘的值不带单位，关掉最后一块图后也不能重新解释它。
-  if (current?.goes && manifest.goes) for (const [key, out] of Object.entries(manifest.gives)) {
-    if (!Object.hasOwn(current.gives, key)) continue;
-    const old = current.gives[key]!;
-    if (old.unit !== out.unit || old.kind !== out.kind) throw Error(`${key} 请保留历史种类和单位，或改用新产出名`);
+  for (const version of published) {
+    if (!version.goes || !manifest.goes) continue;
+    for (const [key, out] of Object.entries(manifest.gives)) {
+      if (!Object.hasOwn(version.gives, key)) continue;
+      const old = version.gives[key]!;
+      if (old.unit !== out.unit || old.kind !== out.kind) throw Error(`${key} 请保留历史种类和单位，或改用新产出名`);
+    }
   }
   const inputs = Object.entries(current?.needs ?? {});
   for (const { feed } of slots) {

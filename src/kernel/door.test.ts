@@ -413,3 +413,21 @@ test("改另一会话的菜单也不能把标题转给原会话，标记原话�
   expect(info).not.toContain("乙的标记");
   expect(info).not.toContain("乙的文字");
 });
+
+test("接法离线时放回一格、关掉另一格，重连核对两边", async () => {
+  const { guest, desk, store } = setup();
+  const first = await guest("desk");
+  const a = await guest("agent");
+  const menu = {block:"chart" as const,title:"图",panes:[{layers:[{as:"candles",feed:bars}]}]};
+  const x = await a.call({do:"show", menu});
+  const y = await a.call({do:"show", menu});
+  const here = (id:string) => (store.blocks("blocks").find(b=>b.id===id)?.menu as {here:boolean}).here;
+  desk.place(x.where, false);
+  await until(()=>!here(x.block));
+  first.close();
+  desk.place(x.where, true);
+  await desk.close(y.where);
+  expect(here(y.block)).toBeTrue();
+  await guest("desk");
+  await until(()=>here(x.block) && !here(y.block));
+});

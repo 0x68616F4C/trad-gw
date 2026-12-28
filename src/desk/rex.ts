@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Desk } from "./index";
+import type { Baseline, Desk } from "./index";
 
 export const positionEnv = ["REX_BLOCK"];
 const block = /^block:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -54,15 +54,21 @@ export function observe(
   stream: (signal: AbortSignal) => AsyncIterable<string>,
   snapshot: (signal: AbortSignal) => Promise<Set<string>>,
   notify: Parameters<Desk["watch"]>[0],
+  baseline?: Baseline,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   let last: Set<string> | undefined;
-  async function sync() {
+  async function sync(saved?: Map<string, boolean>) {
     let next = await snapshot(signal);
     // 两个会话的快照可能恰好跨过一次移动。确认真的消失才通知离开。
-    if (last && [...last].some(id => !next.has(id))) next = await snapshot(signal);
-    if (last && !signal.aborted) {
+    const missing = saved ? [...saved].some(([id, here]) => here && !next.has(id))
+      : last && [...last].some(id => !next.has(id));
+    if (missing) next = await snapshot(signal);
+    if (signal.aborted) return;
+    if (saved) {
+      for (const [id, here] of saved) if (next.has(id) !== here) notify(id, !here);
+    } else if (last) {
       for (const id of last) if (!next.has(id)) notify(id, false);
       for (const id of next) if (!last.has(id)) notify(id, true);
     }
@@ -73,7 +79,8 @@ export function observe(
     let delay = 100;
     while (!signal.aborted) {
       try {
-        if (!last) await sync();
+        if (baseline) await sync(await baseline());
+        else if (!last) await sync();
         if (signal.aborted) return;
         let pending = "";
         let first = true;
@@ -184,8 +191,6 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
     focused = next;
     return all;
   }
-  const watchers = new Set<Parameters<Desk["watch"]>[0]>();
-  let stop: (() => void) | undefined;
   const labels = new Map<string, string>();
   return {
     name: "rex",
@@ -217,18 +222,8 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
       labels.delete(id);
     },
     async front(id) { await api(id, "session.focus_block", { block_id: id }); },
-    watch(f) {
-      watchers.add(f);
-      stop ??= observe(events, snapshot, (id, here) => {
-        for (const listener of watchers) listener(id, here);
-      });
-      return () => {
-        watchers.delete(f);
-        if (!watchers.size) {
-          stop?.();
-          stop = undefined;
-        }
-      };
+    watch(f, baseline) {
+      return observe(events, snapshot, f, baseline);
     },
     async badge(id, state, msg) {
       // 进程状态只能由格子内的程序写，用格子标签给外部调用者显示提醒。

@@ -114,6 +114,11 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       }));
       if (desk && hello.as==="desk") unwatch=desk.watch((where,here)=>{
         void client.call({do:"seen",where,here}).catch(()=>{});
+      }, async () => {
+        const saved = new Map<string, boolean>();
+        for (const {where,here} of (await client.call({do:"find"})).blocks)
+          if (where) saved.set(where,here);
+        return saved;
       });
       ready.resolve(client);
       return;

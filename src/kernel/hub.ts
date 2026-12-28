@@ -88,7 +88,7 @@ export function openHub({ store, source, now }: Options) {
         if (src) s.change(src);
         else s.stop();
       } catch (e) {
-        store.event(s.key, "切换模块失败：" + String(e));
+        store.event(s.key, "切换模块失败：" + String(e), "machine");
       }
     }
   }
@@ -125,7 +125,7 @@ export function openHub({ store, source, now }: Options) {
     try {
       always(feed, true);
     } catch (e) {
-      store.event(feedKey(feed), String(e));
+      store.event(feedKey(feed), String(e), "machine");
     }
   }
   return { use, query, changed, always, list, close };
