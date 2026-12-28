@@ -117,3 +117,23 @@ test("恢复命令逐个编码参数，用模拟令牌签名并清理", async ()
   }
   expect(sent).not.toContain(token);
 });
+
+test("异常尺寸不应传给画布，之后仍能响应正常尺寸和输出文字",async()=>{
+  const input=new PassThrough(),output=new PassThrough();
+  let sent="";
+  output.on("data",b=>{sent+=b});
+  const ready=openTerm({input,output,env:{SSH_TTY:"test"}});
+  input.write("\x1b[?62c");
+  const t=await ready;
+  try {
+    const before=t.size();
+    input.write("\x1b[4;999999;999999t\x1b[6;999999;999999t\x1b[8;999999;999999t");
+    expect(t.size()).toEqual(before);
+    input.write("\x1b[4;800;1000t");
+    expect(t.size().w).toBe(1000);
+    sent="";
+    const s="行情\x1b]52;c;YQ==\x07\x9b6n\x1b[5n";
+    t.title(s);t.status("blocked",s);t.text(1,[{s}]);
+    expect(sent).not.toMatch(/\x1b\]52|\x9b|\x07|\x1b\[5n/);
+  } finally {t.close()}
+});

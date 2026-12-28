@@ -87,11 +87,14 @@ export function lines({ dial, now = Date.now }: Options) {
       };
       sock.onmessage = ({ data }) => {
         if (ws !== sock) return;
+        // 连接按模块和地址共用，只向接收者核对一次，避免每条消息重复查许可表。
+        const receiver = first();
+        if (!receiver || !permitted(receiver)) return;
         if (typeof data !== "string" || Buffer.byteLength(data) > 4 * 1024 ** 2)
           return fail("请让服务端只发不超过 4 MB 的文字");
         last = now();
         pinged = false;
-        first()?.on.text(line, epoch, data);
+        receiver.on.text(line, epoch, data);
       };
       sock.onerror = () => { if (ws === sock) fail("连接失败，请检查地址和网络") };
       sock.onclose = e => { if (ws === sock) fail(`连接已断开（${e.code}），将自动重试`) };
@@ -145,9 +148,11 @@ export function lines({ dial, now = Date.now }: Options) {
   }
 
   function join(gate: Gate, say: Say, on: On) {
+    if (say?.url?.length > 8192) throw Error("请把长连接网址缩到 8192 字符内");
     const url = check(gate, say?.url, true);
     for (const value of [say.join, say.leave, say.ping])
-      if (value !== undefined && typeof value !== "string") throw Error("请用文字订阅、退订和发送心跳");
+      if (value !== undefined && (typeof value !== "string" || Buffer.byteLength(value) > 4 * 1024 ** 2))
+        throw Error("请用不超过 4 MB 的文字订阅、退订和发送心跳");
     const key = JSON.stringify([gate.module, url.href]);
     if (!pool.has(key)) pool.set(key, create(key));
     timer ??= setInterval(sweep,1000);

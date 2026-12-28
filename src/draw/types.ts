@@ -2,7 +2,7 @@ import type { Item, Span } from "../base/types";
 import type { Theme } from "./theme";
 import type { layers } from "./layers";
 
-export type Layer = { as: keyof typeof layers; name: string; unit: string; units?: {amount?:string;price?:string}; items: Item[]; covers: Span[] };
+export type Layer = { as: keyof typeof layers; period?: number; name: string; unit: string; units?: {amount?:string;price?:string}; items: Item[]; covers: Span[] };
 export type Scene = {
   w: number;
   h: number;
@@ -13,7 +13,7 @@ export type Scene = {
   view: { from: number; to: number };
   cursor?: { x: number; y: number };
   pick?: Span;
-  marks: { at: number; text: string }[];
+  marks: { at: number; text: string; pane?: number; layer?: number }[];
   state: { tone: "live" | "filling" | "stale" | "off"; text: string };
 };
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -53,6 +53,7 @@ export type Point = {
   value: number;
   low: number;
   high: number;
+  final?: boolean;
   open?: number;
   end?: number;
   hours?: number;

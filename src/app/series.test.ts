@@ -53,3 +53,12 @@ test("只画计算层时，视野沿用输入的小时周期",()=>{
   s.add([row(0)]);
   expect(s.covers).toEqual([[0,3600000]]);
 });
+
+test("同价收盘也要更新，已收盘的修订按写入顺序",()=>{
+  const s=make();
+  s.add([row(0)]);
+  expect(s.add([{...row(0,1,60000),final:true}])).toBe(true);
+  s.add([{...row(0,3,70000),final:true}]);
+  s.add([{...row(0,2,61000),final:true}]);
+  expect(s.items[0]?.v.value).toBe(2);
+});

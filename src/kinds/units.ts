@@ -14,8 +14,11 @@ function split(symbol: unknown, rules: Manifest["symbols"], path: string) {
     for (const [pattern, quote] of Object.entries(rules ?? {})) {
       const [left = "", right = ""] = pattern.split("*");
       const end = symbol.length - right.length;
-      if (end > left.length && symbol.startsWith(left) && symbol.endsWith(right))
-        return { coin: symbol.slice(left.length, end), quote };
+      if (end > left.length && symbol.startsWith(left) && symbol.endsWith(right)) {
+        const coin = symbol.slice(left.length, end);
+        if (!coin.trim()) break;
+        return { coin, quote };
+      }
     }
   }
   throw Error(`${path} 的品种 ${symbol} 未匹配，请在清单顶层 symbols 补一行 "品种格式":"计价"，用 * 代替币名，例如 "*-USDT":"USDT"、"*USDT":"USDT" 或 "*":"USDC"（按实际计价填写）`);

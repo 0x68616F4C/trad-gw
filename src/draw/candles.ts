@@ -5,6 +5,7 @@ export const candles: Brush = {
   kinds: ["candle@1"],
   point: (r) => ({
     at: r.at,
+    final: r.final,
     open: num(r, "open"),
     low: num(r, "low"),
     high: num(r, "high"),

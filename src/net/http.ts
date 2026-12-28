@@ -3,6 +3,14 @@ import { check, target, type Gate, type Options } from "./gate.ts";
 export type HttpAsk = { url: string; method?: "GET" | "POST"; headers?: Record<string,string>; body?: string };
 export type HttpReply = { status: number; body: string };
 
+function checkSize(headers: Headers) {
+  let bytes = 0;
+  for (const [key, value] of headers) {
+    bytes += Buffer.byteLength(key) + Buffer.byteLength(value) + 4;
+    if (bytes > 65536) throw Error("请将 HTTP 头缩到 64 KiB 内");
+  }
+}
+
 function prepare({ method = "GET", body, headers = {} }: HttpAsk) {
   if (method !== "GET" && method !== "POST") throw Error("请求方法请用 GET 或 POST");
   if (body !== undefined && (method !== "POST" || typeof body !== "string"))
@@ -15,6 +23,9 @@ function prepare({ method = "GET", body, headers = {} }: HttpAsk) {
       throw Error(`请删除不允许的请求头或检查文字值：${key}`);
     safe.set(key, value);
   }
+  // 自动解压会在读取正文、核对长度之前分配内存。
+  safe.set("accept-encoding", "identity");
+  checkSize(safe);
   return { method, body, headers: safe };
 }
 
@@ -24,7 +35,7 @@ async function read(response: Response) {
   let bytes = 0, body = "";
   for await (const chunk of response.body) {
     bytes += chunk.byteLength;
-    if (bytes > 10 * 1024 ** 2) throw Error("响应超过 10 MB，请缩小查询范围");
+    if (bytes > 10e6) throw Error("响应超过 10 MB，请缩小查询范围");
     body += decoder.decode(chunk, { stream: true });
   }
   return body + decoder.decode();
@@ -71,9 +82,10 @@ export function requests({ dial, now = Date.now }: Options) {
       const timeout = setTimeout(() => limit.abort(Error("请求超过 20 秒，请稍后再试")), 20000);
       const signal = AbortSignal.any([stop.signal, limit.signal]);
       try {
-        const response = await fetch(target(url, dial), { ...init, redirect: "manual", signal });
+        const response = await fetch(target(url, dial), { ...init, decompress: false, redirect: "manual", signal });
         signal.throwIfAborted();
         const { status, headers } = response;
+        checkSize(headers);
         if (status >= 300 && status < 400)
           throw Error(`拒绝跳转到 ${headers.get("location") ?? "未知地址"}，请在清单中使用最终地址`);
         if (status === 429 || status === 418) {
@@ -85,7 +97,13 @@ export function requests({ dial, now = Date.now }: Options) {
             return;
           }
         }
-        resolve({ status, body: await read(response) });
+        const encoding = headers.get("content-encoding");
+        if (encoding && encoding.toLowerCase() !== "identity")
+          throw Error("请使用支持未压缩响应的网站");
+        const body = await read(response);
+        signal.throwIfAborted();
+        check(gate, url.href, false);
+        resolve({ status, body });
       } catch (error) {
         signal.throwIfAborted();
         throw error;

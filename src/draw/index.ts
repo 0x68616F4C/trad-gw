@@ -4,6 +4,7 @@ import { font, width } from "./theme";
 import { ticks, times, precision, format, stamp, compact, trim } from "./scale";
 import { header, legend, marks, dash } from "./overlay";
 export { layers };
+export { track } from "./track";
 export { caption } from "./caption";
 export { dark, light, type Theme } from "./theme";
 export type { Scene, Layout, Context, Rect, Layer } from "./types";
@@ -140,16 +141,22 @@ export function draw(g: Context, s: Scene): Layout {
         g.fillText(main?.covers.length ? "暂无数据" : "尚未收取", left + p.w / 2, (start + end) / 2);
         continue;
       }
+      // 极值先缩放再求差，避免两个有限端点相减溢出或刻度下溢。
+      const magnitude = Math.max(Math.abs(lo), Math.abs(hi));
+      const scale = magnitude > 1e290 || (magnitude > 0 && magnitude < 1e-290) ? magnitude : 1;
+      lo /= scale;
+      hi /= scale;
       if (lo === hi) {
         const pad = Math.abs(lo) * 0.005 || 1;
         lo -= pad;
         hi += pad;
       }
-      const extra = i === 0 && s.marks.some((m) => m.at >= from && m.at < to) ? 40 : 0;
+      const notes = s.marks.filter(m => (m.pane ?? 0) === i && m.at >= from && m.at < to);
+      const extra = notes.length ? Math.min(40, p.h / 4) : 0;
       const pad = Math.min(32, Math.max(12, p.h * 0.05));
       const y1 = end - pad,
         range = Math.max(1, y1 - start - pad - extra);
-      const y = (v: number) => y1 - ((v - lo) / (hi - lo)) * range;
+      const y = (v: number) => y1 - ((v / scale - lo) / (hi - lo)) * range;
       const { step, values, decimals } = ticks(lo, hi, range);
       const digits = Math.max(
         precision(Math.max(Math.abs(hi), Math.abs(lo))),
@@ -164,12 +171,12 @@ export function draw(g: Context, s: Scene): Layout {
       if (Math.abs(tagY - ly) < 23) tagY = ly + (ly > (start + end) / 2 ? -23 : 23);
       const unitY = p.y + 15;
       for (const v of values) {
-        const q = Math.round(y(v) * r) / r;
+        const q = Math.round(y(v * scale) * r) / r;
         g.fillStyle = c.grid;
         g.fillRect(left, q, axis - left, pixel);
         if (Math.abs(q - ly) < 22 || Math.abs(q - tagY) < 22 || q - unitY < 20) continue;
         g.fillStyle = c.muted;
-        g.fillText(volume ? compact(v) : format(v, decimals), (axis + w) / 2, q, w - axis - 8);
+        g.fillText(volume ? compact(v * scale) : format(v * scale, decimals), (axis + w) / 2, q, w - axis - 8);
       }
       for (const d of [...series].sort((a, b) => Number(b.l.as === "band") - Number(a.l.as === "band"))) {
         if (!d.groups.length) continue;
@@ -208,12 +215,12 @@ export function draw(g: Context, s: Scene): Layout {
         dash(g, c.muted, cx, start, cx, end);
         if (cy >= start) {
           dash(g, c.muted, left, cy, axis, cy);
-          const v = lo + ((y1 - cy) / range) * (hi - lo);
+          const v = (lo + ((y1 - cy) / range) * (hi - lo)) * scale;
           tag(tagY, volume ? compact(v) : fmt(v), c.ink);
         }
       }
       legend(g, { ...s, theme: palette }, p, series, colors, fmt);
-      if (!i && s.marks.length) marks(g, s, p, main, y);
+      if (notes.length) marks(g, { ...s, marks: notes }, p, main, series, y);
     }
     if (hover !== undefined) {
       g.fillStyle = c.ink;

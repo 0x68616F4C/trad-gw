@@ -1,6 +1,5 @@
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
-import { caption, dark, light, draw, book, table, type Layer, type Scene } from "../draw";
-import { track } from "../draw/track";
+import { track, caption, dark, light, draw, book, table, type Layer, type Scene } from "../draw";
 import { units, fieldUnits } from "../kinds";
 import { feedKey, type Manifest } from "../base";
 import type { Menu } from "../menu";
@@ -10,7 +9,7 @@ import type { View } from "./view";
 
 export function geometry(term:Term) {
   const {w,h,cell}=term.size();
-  return {w,h,ratio:Math.max(1,Math.round(cell.h/18)),scale:1};
+  return {w,h,ratio:Math.max(1,Math.round(cell.h/18))};
 }
 
 function clock(t:number) {
@@ -89,19 +88,26 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>)
         fields:Object.keys(s.type.fields),offset:view.rows.offset});
       return present();
     }
-    const panes=menu.panes.map(p=>({layers:p.layers.map(({as,feed}):Layer=>{
+    const marks:Scene["marks"]=[];
+    const marked=new Set<Series>();
+    const panes=menu.panes.map((p,pane)=>({layers:p.layers.map(({as,feed},layer):Layer=>{
       const series=data.get(feedKey(feed))!;
+      if (series.marks.length && !marked.has(series)) {
+        for (const m of series.marks) marks.push({...m,pane,layer});
+        marked.add(series);
+      }
       const {out}=series;
+      const period=series.period ?? undefined;
       const {items,covers}=series.visible(view.range);
       const key=as as Layer["as"];
       const u=resolve(series);
-      if (key==="volume") return {as:key,name:"成交量",unit:"",units:{amount:u.coin,price:u.quote},items,covers};
+      if (key==="volume") return {as:key,period,name:"成交量",unit:"",units:{amount:u.coin,price:u.quote},items,covers};
       const name=caption(feed,out,modules.get(feed.module));
       const unit=out.kind==="funding@1"?"%":key==="dots"?u.quote:u.unit;
-      return {as:key,name,unit,items,covers};
+      return {as:key,period,name,unit,items,covers};
     })}));
     view.layout=draw(ctx,{w,h,ratio,title:menu.title,theme,state,panes,view:view.range,
-      cursor:view.cursor,pick:view.pick,marks:all.flatMap(s=>s.marks)});
+      cursor:view.cursor,pick:view.pick,marks});
     await present();
   };
 }

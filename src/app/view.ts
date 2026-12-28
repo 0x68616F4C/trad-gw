@@ -9,6 +9,7 @@ export class View {
   cursor?: Scene["cursor"];
   pick?: Span;
   pane=0;
+  periods: {period:number|null;weekly:boolean}[]=[];
   space=false;
   private drag?: {x:number; from:number; pan:boolean};
   private end=0;
@@ -38,8 +39,8 @@ export class View {
     this.live=next;
   }
 
-  private align(t:number) {
-    return Math.floor((t-this.offset)/this.step)*this.step+this.offset;
+  private align(t:number,step=this.step,offset=this.offset) {
+    return Math.floor((t-offset)/step)*step+offset;
   }
 
   cancel() {
@@ -49,7 +50,7 @@ export class View {
   }
 
   private move(to:number) {
-    this.end=Math.max(this.length,Math.min(to,Math.max(this.end,this.live)));
+    this.end=Math.max(this.offset+this.length,Math.min(to,Math.max(this.end,this.live)));
     this.latest=this.end===this.live;
   }
 
@@ -75,7 +76,7 @@ export class View {
       else {
         this.length=Math.max(6*this.step,Math.min(3000*this.step,this.length*1.12**(m.dy??0)));
         // 最新一根在右边缘时，缩小仍要让光标下的时间不动。
-        this.end=Math.max(this.length,Math.min(this.live+this.length-this.step,time+(1-frac)*this.length));
+        this.end=Math.max(this.offset+this.length,Math.min(this.live+this.length-this.step,time+(1-frac)*this.length));
         this.latest=this.end>=this.live;
       }
       return true;
@@ -92,7 +93,12 @@ export class View {
         this.move(this.end+(d.x-x)*this.length/l.plot.w);
         d.x=x;
       } else {
-        this.pick=[this.align(Math.min(d.from,time)),Math.min(this.live,this.align(Math.max(d.from,time))+this.step)];
+        const target=this.periods[this.pane];
+        const step=target?.period ?? this.step;
+        const offset=target?.period ? (target.weekly ? 4*86400000 : 0) : this.offset;
+        const first=this.align(Math.min(d.from,time),step,offset);
+        const last=this.align(Math.min(this.live-1,Math.max(d.from,time)),step,offset);
+        this.pick=[first,last+step];
       }
       if (m.kind==="up") this.drag=undefined;
       return true;

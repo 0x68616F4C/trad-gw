@@ -41,3 +41,25 @@ test("空格拖动和反向框选，最右边界不产生空区间",()=>{
   view.cancel();
   expect(view.pick).toBeUndefined();
 });
+
+test("周线从 UTC 周一开始，缩放左边界不产生负的选区",()=>{
+  const v=setup(),week=604800000,monday=4*86400000;
+  v.reset(week,true,930,1800000000000);
+  expect((v.range.from-monday)%week).toBe(0);
+  for(let i=0;i<50;i++)v.mouse({kind:"wheel",button:1,dy:1,x:510,y:50});
+  v.mouse({kind:"down",button:0,x:10,y:50});
+  v.mouse({kind:"up",button:0,x:12,y:50});
+  expect(v.pick![0]).toBe(monday);
+});
+
+test("副图按自己的一小时周期选，含拖到的末根并排除下一根",()=>{
+  const v=setup();
+  v.layout!.paneAt=()=>1;
+  const step=3600000;
+  v.periods=[{period:60000,weekly:false},{period:step,weekly:false}];
+  v.mouse({kind:"down",button:0,x:40,y:50});
+  v.mouse({kind:"up",button:0,x:300,y:50});
+  const start=Math.floor((v.range.from+6*60000)/step)*step;
+  const end=Math.floor((v.range.from+58*60000)/step)*step+step;
+  expect(v.pick).toEqual([start,end]);
+});

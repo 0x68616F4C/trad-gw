@@ -80,3 +80,33 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
     }
   } finally {term.close();}
 });
+
+test("同一时间副图标记的引线只出现在自己的格子里",async()=>{
+  const input=new PassThrough(),output=new PassThrough();
+  const ready=openTerm({input,output,env:{SSH_TTY:"1"}});
+  input.write("\x1b[4;600;800t\x1b[?62c");
+  const term=await ready;
+  try {
+    const out={kind:"candle@1",unit:"元",params:{}};
+    const feeds=["a","b"].map(output=>({module:"m",output,params:{period:"1m"}}));
+    const modules=new Map([["m",{name:"m",title:"价格",about:"",gives:{a:out,b:out}}]]);
+    const view=new View();
+    view.reset(60000,false,800,6000000);
+    const data=new Map<string,Series>();
+    for(const [i,feed] of feeds.entries()){
+      const s=new Series(feed,out,i+1);
+      s.add([{at:3600000,known:3660000,v:{open:10,high:15,low:5,close:11,volume:1}}]);
+      if(i) s.marks=[{at:3600000,text:"副图"}];
+      data.set(feedKey(feed),s);
+    }
+    const panes=new Set<number|null>();
+    term.picture=async(bytes,w)=>{
+      for(let i=0;i<bytes.length;i+=4)
+        if(bytes[i]===101 && bytes[i+1]===159 && bytes[i+2]===255)
+          panes.add(view.layout!.paneAt(Math.floor(i/4/w)));
+    };
+    await screen(term,view,modules)({block:"chart",title:"测试",
+      panes:feeds.map(feed=>({layers:[{as:"candles",feed}]}))},data,"");
+    expect([...panes]).toEqual([1]);
+  } finally {term.close()}
+});

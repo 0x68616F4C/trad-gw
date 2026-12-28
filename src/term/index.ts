@@ -40,7 +40,16 @@ export async function openTerm(o: Options = {}): Promise<Term> {
   const bus = new EventEmitter();
   const raw = !!input.isRaw, flowing = input.readableFlowing;
   let closed = false, pixels = false, reported = false, resumed = false, status = false;
-  let cols = output.columns || 80, rows = output.rows || 24, cw = 8, ch = 16;
+  const fits = (x: number, y: number) => x > 0 && y > 0 && x <= 16384 && y <= 16384 && x*y <= 16e6;
+  let cols = 80, rows = 24, cw = 8, ch = 16;
+  function dimensions() {
+    const x = output.columns || cols, y = output.rows || rows;
+    if (!fits(x*cw, y*ch)) return false;
+    cols = x;
+    rows = y;
+    return true;
+  }
+  dimensions();
   let w = cols * cw, h = rows * ch;
   let havePixels = false, haveCell = false;
   const size = () => ({ cols, rows, w, h, cell: { w: cw, h: ch } });
@@ -77,8 +86,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
   const ready = Promise.withResolvers<void>();
   const timer = setTimeout(() => ready.resolve(), 400);
   function resize() {
-    cols = output.columns || cols;
-    rows = output.rows || rows;
+    if (!dimensions()) return;
     havePixels = false;
     w = cols * cw;
     h = rows * ch;
@@ -113,6 +121,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     const m = /^([468]);([1-9]\d{0,5});([1-9]\d{0,5})t$/.exec(s);
     if (m) {
       const x = Number(m[3]), y = Number(m[2]);
+      if (m[1] === "4" ? !fits(x,y) : m[1] === "6" ? !fits(x*cols,y*rows) : !fits(x*cw,y*ch)) return;
       if (m[1] === "4") {
         w = x;
         h = y;
@@ -146,6 +155,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     void drain.then(() => process.exit(code));
   }
   function interrupt() { exit(130); }
+  function hangup() { exit(129); }
   function terminate() { exit(143); }
   function close() {
     if (closed) return;
@@ -153,7 +163,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     ready.resolve();
     input.off("data", read).off("end", close).off("close", close);
     output.off("resize", resize);
-    process.off("exit", close).off("SIGINT", interrupt).off("SIGTERM", terminate);
+    process.off("exit", close).off("SIGINT", interrupt).off("SIGTERM", terminate).off("SIGHUP", hangup);
     const clear = resumed && env.OSC7577_TOKEN ? resume(env.OSC7577_TOKEN, []) : "";
     try {
       write(
@@ -170,7 +180,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
       bus.removeAllListeners();
     }
   }
-  process.once("exit", close).once("SIGINT", interrupt).once("SIGTERM", terminate);
+  process.once("exit", close).once("SIGINT", interrupt).once("SIGTERM", terminate).once("SIGHUP", hangup);
   try {
     input.setRawMode?.(true);
     input.on("data", read).once("end", close).once("close", close);

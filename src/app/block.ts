@@ -101,6 +101,8 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       term.title(next.title);
       const feeds=next.block==="chart"?next.panes.flatMap(p=>p.layers.map(l=>l.feed)):[next.feed];
       for (const f of feeds) if (!data.has(feedKey(f))) data.set(feedKey(f),new Series(f,output(f),++serial));
+      view.periods=next.block==="chart"
+        ? next.panes.map(p=>data.get(feedKey(p.layers[0]!.feed))!) : [];
       reset();
     }
     for (const s of data.values()) {
@@ -194,7 +196,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       return;
     }
     const before=view.pick;
-    if (view.mouse({...m,x:m.x*size.scale,y:m.y*size.scale})) schedule();
+    if (view.mouse(m)) schedule();
     if (m.kind==="up" && view.pick && view.pick!==before) {
       const [from,to]=view.pick;
       const feed=menu.panes[view.pane]!.layers[0]!.feed;

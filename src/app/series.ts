@@ -93,7 +93,7 @@ export class Series {
       if (old && order(old,x)===0) {
         if (old.final!==false && x.final===false ||
             old.final===false && x.final===false && old.known>x.known) continue;
-        changed ||= JSON.stringify(old.v)!==JSON.stringify(x.v);
+        changed ||= (old.final===false)!==(x.final===false) || JSON.stringify(old.v)!==JSON.stringify(x.v);
         rows[lo]=x;
       } else {
         rows.splice(lo,0,x);

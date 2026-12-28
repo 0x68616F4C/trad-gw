@@ -130,8 +130,12 @@ export async function openBox(o: Options): Promise<Box> {
   }
 
   const output = lines(proc.stdout, receive).catch(e => stop("沙箱协议错误：" + String(e).slice(0, 512)));
+  // 正常退出时 EOF 和退出码可能先后到达，留出收取退出码的时间。
+  const eof = output.then(() => {
+    if (!reason) return setTimeout(() => stop("沙箱已关闭输出，请保持标准输出畅通"), 100);
+  });
   const gone = proc.exited.then(async code => {
-    await output;
+    clearTimeout(await eof);
     stop("沙箱自行退出，" + (proc.signalCode ?? "退出码 " + code));
     return reason;
   });

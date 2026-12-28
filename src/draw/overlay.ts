@@ -55,6 +55,7 @@ export function legend(
   for (const [i, { l, measure, brush, read: r }] of series.entries()) {
     const color = colors[i]!;
     if (l.as === "candles" && r) {
+      if (r.final === false) put("未收盘", c.gold);
       put(l.name, c.muted);
       if (p.w > 540) put(stamp(r.at), c.muted, 16);
       const fields = brush.read(r, fmt);
@@ -83,17 +84,18 @@ export function legend(
   }
 }
 
-export function marks(g: Context, s: Scene, p: Rect, main: Series, y: (v: number) => number) {
-  const { theme: c, view } = s;
+export function marks(g: Context, s: Scene, p: Rect, main: Series, series: Series[], y: (v: number) => number) {
+  const { theme: c } = s;
   g.font = font.label;
   g.textAlign = "center";
   const boxes: { cx: number; cy: number; w: number; text: string; px: number; py: number }[] = [];
   for (const m of [...s.marks].sort((a, b) => a.at - b.at)) {
-    if (m.at < view.from || m.at >= view.to) continue;
-    const item = main.l.items.find((r) => r.at === m.at);
-    if (!item || !main.covers.some(([a, b]) => a <= m.at && m.at < b)) continue;
-    const px = main.center(m.at),
-      py = y(main.brush.point(item).high) - 5;
+    const source = m.layer === undefined ? main : series[m.layer];
+    if (!source) continue;
+    const item = source.l.items.find((r) => r.at === m.at);
+    if (!item || !source.covers.some(([a, b]) => a <= m.at && m.at < b)) continue;
+    const px = source.center(m.at),
+      py = y(source.brush.point(item, source.turnover).high) - 5;
     const w = Math.min((p.w - 20) / Math.min(3, s.marks.length), 240, g.measureText(m.text).width + 20);
     let cx = Math.min(p.x + p.w - w / 2, Math.max(p.x + w / 2, px));
     let cy = p.y + 49;
