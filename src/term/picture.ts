@@ -2,82 +2,133 @@ import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { base64 } from "./text";
 
-export type Area = { col: number; row: number; cols: number; rows: number };
+export type Area = { col: number; row: number; cols: number; rows: number; frame?: object; changes?: Rect[] };
 const end = "\x1b\\";
 const start = "\x1b_G";
+const sync = "\x1b[?2026h", done = "\x1b[?2026l";
+type Rect = { x:number; y:number; w:number; h:number };
 
-export function pictures(write: (s: string) => void) {
-  const id = Math.floor(Math.random() * 0x7ffffffe) + 1;
-  let pending: ((ok: boolean) => void) | undefined;
-  let local = false, closed = false, used = false;
+function direct(head:string, packed:Buffer, quiet:boolean) {
+  const data = packed.toString("base64");
+  const chunks:string[] = [];
+  for (let i=0;i<data.length;i+=4096) {
+    const prefix = i ? start : head + ",t=d,o=z," + (quiet ? "q=2," : "");
+    chunks.push(prefix + "m=" + (i+4096<data.length?1:0) + ";" + data.slice(i,i+4096) + end);
+  }
+  return chunks.join("");
+}
 
-  function file(data: Uint8Array, head: string, probe = false) {
-    const path = "/tmp/tty-graphics-protocol-" + crypto.randomUUID();
-    try {
-      writeFileSync(path, data, { flag: "wx", mode: 0o600 });
-    } catch {
-      return Promise.resolve(false);
-    }
-    return new Promise<boolean>((resolve, reject) => {
-      const timer = setTimeout(() => finish(false), probe ? 300 : 1500);
-      function finish(ok: boolean) {
+export function pictures(write:(s:string)=>void) {
+  const id=Math.floor(Math.random()*0x7ffffffe)+1;
+  const erase=start+`a=d,d=I,i=${id},q=2;`+end;
+  let local=false, closed=false, used=false;
+  let pending: ((ok:boolean)=>void)|undefined;
+  let edits:boolean|undefined;
+  let old:{frame:object; key:string}|undefined;
+  let scratch=Buffer.alloc(0);
+
+  function send(packet:string,count:number,paths:string[],probe=false) {
+    return new Promise<boolean>((resolve,reject)=>{
+      const timer=setTimeout(()=>finish(false),probe?300:1500);
+      let success=true;
+      function finish(ok:boolean) {
         clearTimeout(timer);
-        pending = undefined;
-        const left = existsSync(path);
-        if (left) {
-          try {
-            unlinkSync(path);
-          } catch { /* 终端可能刚取走 */ }
+        pending=undefined;
+        for (const path of paths) {
+          if (!existsSync(path)) continue;
+          if (probe) ok=false;
+          try { unlinkSync(path); } catch { /* 终端可能刚取走 */ }
         }
-        resolve(ok && (!probe || !left));
+        resolve(ok);
       }
-      pending = finish;
-      try {
-        write(head + ",t=t;" + base64(path) + end + (probe ? "" : "\x1b[?2026l"));
-      } catch (e) {
-        reject(e);
-        finish(false);
-      }
+      pending=ok=>{
+        success &&=ok;
+        if (!--count || closed) finish(success);
+      };
+      try { write(packet); } catch(e) { reject(e); finish(false); }
     });
+  }
+
+  function file(head:string,data:Buffer,paths:string[]) {
+    const path="/tmp/tty-graphics-protocol-"+crypto.randomUUID();
+    try {
+      writeFileSync(path,data,{flag:"wx",mode:0o600});
+      paths.push(path);
+      return head+",o=z,t=t;"+base64(path)+end;
+    } catch { return ""; }
+  }
+
+  async function patch(rgba:Uint8Array,stride:number,rects:Rect[]) {
+    const paths:string[]=[];
+    let packet=sync;
+    const source=Buffer.from(rgba.buffer,rgba.byteOffset,rgba.length);
+    for(const {x,y,w,h} of rects) {
+      const bytes=w*h*4;
+      if (scratch.length<bytes) scratch=Buffer.allocUnsafe(Math.max(bytes,256*1024));
+      let offset=(y*stride+x)*4;
+      for(let j=0;j<h;j++) {
+        source.copy(scratch,j*w*4,offset,offset+w*4);
+        offset+=stride*4;
+      }
+      // r=1 只修改首帧，绝不追加动画帧。
+      const head=start+`a=f,i=${id},r=1,X=1,f=32,x=${x},y=${y},s=${w},v=${h}`;
+      const packed=deflateSync(scratch.subarray(0,bytes),{level:1,memLevel:6});
+      packet+=(packed.length>1700 && file(head,packed,paths)) || direct(head,packed,false);
+    }
+    return send(packet+done,rects.length,paths);
   }
 
   return {
     async probe() {
-      local = await file(deflateSync(new Uint8Array(4)), start + `a=q,i=${id + 1},f=32,s=1,v=1,o=z`, true);
+      const paths:string[]=[];
+      const packet=file(start+`a=q,i=${id+1},f=32,s=1,v=1`,deflateSync(new Uint8Array(4)),paths);
+      local=!!packet && await send(packet,1,paths,true);
     },
-    reply(s: string) {
-      const m = /^i=(\d+)(?:,[^;]*)?;(.*)$/.exec(s);
-      if (m && Number(m[1]) === (used ? id : id + 1)) pending?.(m[2] === "OK");
+    reply(s:string) {
+      const m=/^i=(\d+)(?:,[^;]*)?;(.*)$/.exec(s);
+      if (m && Number(m[1])===(used?id:id+1)) pending?.(m[2]==="OK");
     },
-    async show(rgba: Uint8Array, w: number, h: number, area: Area) {
+    async show(rgba:Uint8Array,w:number,h:number,area:Area) {
       if (closed) throw Error("请重新打开终端再画图");
       if (pending) throw Error("请等上一张图传完再画");
-      const { row, col, cols, rows } = area;
-      if (
-        ![w, h, row, col, cols, rows].every((n) => Number.isSafeInteger(n) && n > 0) ||
-        rgba.length !== w * h * 4
-      ) throw Error("请填正整数尺寸和从 1 起的位置，每像素给 4 字节 RGBA");
-      used = true;
-      // 固定图片和位置编号，在同一次同步刷新中替换，不能先清屏。
-      const head =
-        `\x1b[?2026h\x1b[${row};${col}H${start}a=T,i=${id},p=1,C=1,f=32,s=${w},v=${h},c=${cols},r=${rows}`;
-      const packed = deflateSync(rgba, { level: 1 });
+      const {row,col,cols,rows,frame}=area;
+      if (![w,h,row,col,cols,rows].every(n=>Number.isSafeInteger(n)&&n>0) || rgba.length!==w*h*4)
+        throw Error("请填正整数尺寸和从 1 起的位置，每像素给 4 字节 RGBA");
+      const key=[w,h,row,col,rows,cols].join();
+      const reset=old && (old.key!==key || old.frame!==frame);
+      const rects=area.changes;
+      if (rects?.some(r=>![r.x,r.y,r.w,r.h].every(Number.isSafeInteger) ||
+          r.x<0 || r.y<0 || r.w<=0 || r.h<=0 || r.x+r.w>w || r.y+r.h>h))
+        throw Error("请把更新矩形限制在画布内，并使用整数像素");
+      const reuse=old && !reset;
+      old=frame?{frame,key}:undefined;
+      used=true;
+      if (reuse && local && edits && rects) {
+        if (!rects.length) return;
+        if (rects.length<=16 && rects.reduce((sum,r)=>sum+r.w*r.h,0)<w*h/2) {
+          if (await patch(rgba,w,rects) || closed) return;
+          edits=false;
+        }
+      }
+      const head=sync+(reset?erase:"")+`\x1b[${row};${col}H${start}a=T,i=${id},p=1,C=1,f=32,s=${w},v=${h},c=${cols},r=${rows}`;
+      const packed=deflateSync(rgba,{level:1});
       if (local) {
-        if (await file(packed, head + ",o=z") || closed) return;
-        local = false;
+        const paths:string[]=[];
+        const packet=file(head,packed,paths);
+        if (packet && await send(packet+done,1,paths)) {
+          if (!closed && frame && edits===undefined)
+            edits=await patch(rgba,w,[{x:0,y:0,w:1,h:1}]);
+          return;
+        }
+        if (closed) return;
+        local=false;
       }
-      const data = packed.toString("base64");
-      const chunks: string[] = [];
-      for (let i = 0; i < data.length; i += 4096) {
-        const prefix = i ? start : head + ",t=d,o=z,q=2,";
-        chunks.push(prefix + "m=" + (i + 4096 < data.length ? 1 : 0) + ";" + data.slice(i, i + 4096) + end);
-      }
-      write(chunks.join("") + "\x1b[?2026l");
+      write(direct(head,packed,true)+done);
     },
     close() {
-      closed = true;
+      closed=true;
       pending?.(false);
-      return used ? start + `a=d,d=I,i=${id},q=2;` + end : "";
+      return used?erase:"";
     },
   };
 }
