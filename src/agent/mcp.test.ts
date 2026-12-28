@@ -10,8 +10,10 @@ const send = async (method:string, params:unknown={}, read=false) => {
   return JSON.parse(JSON.stringify(await rpc(line,{read, ask:async()=>{throw Error("不应访问门")}})));
 };
 test("两代协议，通知不回，坏输入可恢复", async()=>{
-  expect(baseline.length).toBeLessThanOrEqual(512);
+  expect(baseline.length).toBeLessThanOrEqual(600);
   expect(instructions.length).toBeLessThanOrEqual(4096);
+  // Codex 载入工具前只看得到第一行，何时该用网关必须写在这一行。
+  expect(instructions.split("\n")[0]).toContain("都先用这里的工具");
   expect((await send("initialize",{protocolVersion:old})).result).toMatchObject({protocolVersion:old,instructions});
   const _meta = {"io.modelcontextprotocol/protocolVersion":modern};
   expect((await send("server/discover",{_meta})).result).toMatchObject({resultType:"complete",supportedVersions:[modern,old],instructions,ttlMs:0,cacheScope:"private",_meta:{"io.modelcontextprotocol/serverInfo":{name:"gateway"}}});

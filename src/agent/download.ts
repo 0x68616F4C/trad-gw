@@ -1,10 +1,11 @@
 import { closeSync, mkdirSync, openSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { feedKey } from "../base";
 import type { Feed, Item, Output, Span } from "../base";
 import { gatewayHome, type Result, type State } from "../door";
 import { kind, checkItem, units, fieldUnits } from "../kinds";
 import type { Context } from "./tools";
-import { limit, local, quote, status } from "./words";
+import { collection, limit, local, quote, status } from "./words";
 
 function cell(x: unknown) {
   if (typeof x === "number") return String(x);
@@ -135,13 +136,14 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
     if (from === start && from < to) throw Error("查询超时，请缩短时段后重试");
     if (paged && versions(found, feed) !== versions(await ctx.ask({do:"find"}), feed))
       throw Error("下载期间模块换版，请重新查询整段数据");
-    const info = state ? status(state, last?.at ?? null, feed, out, last?.known, collecting) : "";
+    const info = state ? status(state, last?.at ?? null, feed, out, last?.known, collecting, to < Date.now() - 60000) : "";
     const more = from < to
       ? `到 ${local(from)} 为止，共 ${count} 条，后面的还没下载，请缩短时段，用 from=${local(from)} 再问一次接着来，to=${local(to)}`
       : "";
     const range = first !== undefined && last ? local(first) + " 至 " + local(last.at) : "";
     const head = [
-      info, covered.finish(from), more,
+      info, collection(out,found.feeds.some(x=>x.key===feedKey(feed)&&x.always)), covered.finish(from), more,
+      k.fields.rate && k.fields.hours ? "跨来源比较时，用 guide(calc) 按各自实际间隔折成年化，再用 show 叠在同一格。" : "",
       [feed.module + "." + feed.output, JSON.stringify(feed.params)].filter(Boolean).join(" "),
       Object.entries(measures).filter(([,v])=>v).map(([k,v])=>k+"="+v).join(" "),
       last && quote(last, measures),

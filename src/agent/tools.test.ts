@@ -1,6 +1,7 @@
 import {test,expect,afterEach} from "bun:test";
 import {mkdtempSync,rmSync} from "node:fs";
 import type {Ask,Client,Found} from "../door";
+import {feedKey} from "../base";
 import {call} from "./tools";
 import {local} from "./words";
 
@@ -51,7 +52,7 @@ test("每个工具的短回答和转发",async()=>{
  }
  expect(seen.at(-1)).toEqual({do:"mark",feed,at,text:"收 {close}"});
  expect(seen).toContainEqual({do:"query",feed,from:at,to:at+hour*2});
- expect((await run("query",{feed,from,to})).s).toMatch(/^没在收.*过期/);
+ expect((await run("query",{feed,from,to})).s).toMatch(/^没在收.*最后一条/);
  expect(new Date(from).getTime()).toBe(at);
  expect(+from.slice(11,13)).toBe(new Date(at).getHours());
 });
@@ -296,10 +297,32 @@ test("查询失败指出反复失败时该检查的模块，稀少事件只报�
  expect(s).toContain("最后一条 "+from);
 });
 
+test("问过去的一段不说已过期", async()=>{
+ const {s}=await setup().run("query",{feed,from,to});
+ expect(s).toContain("这段最后一条");
+ expect(s).not.toContain("已过期");
+});
+
 test("首页超时不产生空 CSV 或假续点",async()=>{
  const {bad,s,home}=await pages([new Promise(()=>{})],true);
  expect(bad).toBeTrue();
  expect(s).toContain("缩短时段");
  expect(s).not.toContain("draft");
  expect(Array.from(new Bun.Glob("tmp/*.csv").scanSync(home))).toEqual([]);
+});
+
+test("正在收不代表关图还收，摆块也不能擅自改成常收",async()=>{
+  const m=structuredClone(found);
+  const out=m.modules[0]!.manifest!.gives.k!;
+  out.live="socket";out.past="recent";
+  const source=m.feeds[0]!;
+  source.key=feedKey(feed);
+  source.state.is="live";
+  const {run,seen}=setup({find:m});
+  expect((await run("find")).s).toContain("仅按需收");
+  expect((await run("show",{menu})).s).toContain("switch");
+  source.always=true;
+  expect((await run("find")).s).toContain("一直收");
+  expect((await run("show",{menu})).s).not.toContain("仅按需收");
+  expect(seen.some(x=>x.do==="switch")).toBeFalse();
 });

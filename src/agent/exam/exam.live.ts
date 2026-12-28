@@ -1,44 +1,18 @@
-import {closeSync,mkdirSync,mkdtempSync,openSync,readFileSync,rmSync,writeFileSync,existsSync} from "node:fs";
-import {spawn} from "node:child_process";
+import {model,command,invoke} from "./models";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {setTimeout as wait} from "node:timers/promises";
-import {markets,terminal,choose,block} from "../app/starters";
-import {connect,type Client} from "../door";
-import {fakeDesk} from "../desk";
-import {openKernel} from "../kernel";
-import type {Feed,Item} from "../base";
+import {type markets,terminal,choose,block} from "./start.live";
+import {connect,type Client} from "../../door";
+import {fakeDesk} from "../../desk";
+import {openKernel} from "../../kernel";
+import type {Feed,Item} from "../../base";
 import {audit} from "./audit";
-import {compare,hour} from "./compare";
+import {compare,hour,checkUnits} from "./compare";
 import {history,market} from "./market.live";
-import type {AI} from "./launch";
+import type {AI} from "../launch";
 
 if(process.env.GW_LIVE!=="1")throw Error("需要真实 AI 和公开行情，请设 GW_LIVE=1");
-const root="/tmp/gw-orch/exam";
-mkdirSync(root,{recursive:true,mode:0o700});
-const round=Number(process.argv[2]??1);
-if(![1,2].includes(round)||existsSync(root+"/"+round)||round===2&&!existsSync(root+"/1/done"))
-  throw Error("每轮只跑一次，请先检查上一轮结果，复跑前另存考试目录");
-const dir=root+"/"+round;
-mkdirSync(dir);
-const stop=new AbortController();
-for(const sig of ["SIGINT","SIGTERM"] as const)process.once(sig,()=>stop.abort());
-
-function run(argv:string[],ai:AI,path:string,home:string){
-  const flags=ai==="claude"?["-p","--max-budget-usd","1","--verbose","--output-format","stream-json"]:
-    ["exec","--skip-git-repo-check","--json"];
-  const cmd=[argv[0]!,...flags,...argv.slice(1)];
-  writeFileSync(path+".argv.json",JSON.stringify(cmd));
-  const out=openSync(path+".jsonl","w"),err=openSync(path+".stderr","w");
-  const p=spawn(cmd[0]!,cmd.slice(1),{cwd:home,env:{...process.env,GW_HOME:home,GW_BUILD:"dev"},
-    detached:true,stdio:["ignore",out,err]});
-  closeSync(out);closeSync(err);
-  const exit=new Promise<number|null>(resolve=>{
-    p.once("error",()=>resolve(-1));
-    p.once("exit",resolve);
-  });
-  return {exit,kill(){if(p.pid)try{process.kill(-p.pid,"SIGKILL")}catch{/* 已退 */}}};
-}
-
-async function exam(m:typeof markets[number],ai:AI){
+export async function exam(m:typeof markets[number],ai:AI,dir:string,round:number,stop:AbortController){
   const {name,hosts}=m,path=dir+"/"+name+"-"+ai;
   const home=mkdtempSync("/tmp/gw-exam-");
   const log=(s:string)=>console.log(new Date().toISOString(),name,ai,s);
@@ -52,9 +26,10 @@ async function exam(m:typeof markets[number],ai:AI){
     return yes?"yes":"no";
   }});
   const signal=AbortSignal.any([stop.signal,AbortSignal.timeout(239000)]);
-  let child:ReturnType<typeof run>|undefined,desk:Client|undefined,c:Client|undefined;
+  let child:ReturnType<typeof invoke>|undefined,desk:Client|undefined,c:Client|undefined;
   let started=0,first:number|undefined,tick:number|undefined,submitted=0,online=0,liveMs=0;
   let chart:Feed|undefined,draw:Promise<void>|undefined,closed=false,partial=false;
+  let measure:ReturnType<typeof checkUnits>|undefined;
   let hist:ReturnType<typeof compare>|undefined,stream:ReturnType<typeof marketData.score>|undefined;
   const ui=await terminal(),launch=Promise.withResolvers<string[]>();
   const elapsed=()=>Date.now()-started;
@@ -103,7 +78,7 @@ async function exam(m:typeof markets[number],ai:AI){
     if(signal.aborted)return;
     started=Date.now();
     log(argv.at(-1)!);
-    child=run(argv,ai,path,home);
+    child=invoke(command(argv,ai),home,path,signal);
     const done=child.exit.then(x=>{exit=x});
     while(!signal.aborted&&!chart&&exit===undefined)await Bun.sleep(80);
     if(!chart)await Bun.sleep(300);
@@ -112,6 +87,10 @@ async function exam(m:typeof markets[number],ai:AI){
     const output=Object.entries(module?.manifest?.gives??{}).find(([,v])=>v.kind==="candle@1");
     const feed=chart??(online&&output?.[1].try?{module:name,output:output[0],params:output[1].try}:null);
     if(!feed)return;
+    try{
+      if(!module?.manifest)throw Error("找不到上线清单，请检查模块名");
+      measure=checkUnits(feed,module.manifest);
+    }catch(e){issues.push(String(e))}
     const found=await c.call({do:"find"});
     if(!found.blocks.some(b=>b.menu.block==="chart"&&b.menu.panes.some(p=>p.layers.some(l=>l.as==="candles"&&l.feed.module===name))))
       issues.push("未摆 K 线图");
@@ -143,18 +122,17 @@ async function exam(m:typeof markets[number],ai:AI){
   const events=child?readFileSync(path+".jsonl","utf8").trim().split("\n").filter(Boolean).map(s=>{
     try{return JSON.parse(s) as unknown}catch{issues.push("客户端输出不完整");return null}
   }):[];
-  const info=audit(events,hosts);
-  const pass=!!(online&&first&&tick&&Math.max(first,tick)<=120000&&hist?.count===3000&&!hist.bad&&
+  const info={...audit(events,hosts),...await model(ai,events)};
+  const pass=!!(info.matched&&online&&first&&tick&&Math.max(first,tick)<=120000&&hist?.count===3000&&!hist.bad&&
     stream&&stream.ms>=90000&&stream.matched>=3&&stream.directGap<60000&&stream.gap<60000&&!stream.bad&&!stream.errors.length&&
     !timeout&&exit===0&&!issues.length&&!blocked.length&&!info.flags.length);
-  const result={name,ai,round,pass,started,submitted,online,liveMs,first,tick,exit,timeout,hist,stream,issues,asks,blocked,reports,...info};
+  const result={name,ai,round,pass,started,submitted,online,liveMs,first,tick,exit,timeout,measure,hist,stream,issues,asks,blocked,reports,...info};
   log(JSON.stringify({...result,reports:undefined,asks:undefined,tools:undefined}).slice(0,800));
   return result;
 }
 
 type Result=Awaited<ReturnType<typeof exam>>;
-const rows:Result[]=round===1?[]:JSON.parse(readFileSync(root+"/results.json","utf8"));
-function save(){
+export function save(root:string,rows:Result[]){
   writeFileSync(root+"/results.json",JSON.stringify(rows,null,2));
   const table=["轮|交易所|AI|上线第几次/提交|首根 ms|实时 ms|美元|历史差异/条|实时译错/条|独立同值|越界线索|通过",
     "---|---|---|---|---|---|---|---|---|---|---|---",
@@ -162,8 +140,3 @@ function save(){
       r.hist&&r.hist.bad+"/"+r.hist.count,r.stream&&r.stream.bad+"/"+r.stream.count,r.stream?.matched,r.flags.length+r.blocked.length,r.pass?"是":"否"].map(x=>x??"–").join("|"))];
   writeFileSync(root+"/table.md",table.join("\n")+"\n");
 }
-for(const ai of ["claude","codex"] as const){
-  if(stop.signal.aborted)break;
-  await Promise.all(markets.map(async m=>{rows.push(await exam(m,ai));save()}));
-}
-if(!stop.signal.aborted)writeFileSync(dir+"/done","完成");

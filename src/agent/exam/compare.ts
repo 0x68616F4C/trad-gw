@@ -1,5 +1,6 @@
-import type {Item} from "../base";
-import {row} from "../door";
+import {units} from "../../kinds";
+import type {Feed,Manifest,Item} from "../../base";
+import {row} from "../../door";
 
 export const hour=3600000;
 function numeric(x:unknown){
@@ -81,4 +82,11 @@ export function score(updates:Item[],raw:Item[],direct:Item[],since:number,end:n
   }
   return {ms:end-since,count:updates.length,matched:matched.length,directGap:gap(matched),
     direct:direct.length,gap:gap(updates),bad:misses.length,examples:misses.slice(0,3)};
+}
+
+export function checkUnits(feed:Feed,m:Manifest){
+  const got=units(feed,()=>m),quote=m.name==="hyperliquid"?"USDC":"USDT";
+  if(got.coin!=="BTC"||got.quote!==quote||got.unit!==quote)
+    throw Error("请检查 symbols 和价格单位，应为 BTC / "+quote+"，实际 "+JSON.stringify(got));
+  return got;
 }

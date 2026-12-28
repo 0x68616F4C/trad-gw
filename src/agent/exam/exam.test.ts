@@ -61,3 +61,14 @@ test("未批域名和交易指令在连接前拒绝并留记录",async()=>{
     expect(blocked).toHaveLength(2);
   } finally {net.close()}
 });
+
+import {checkUnits} from "./compare";
+import type {Manifest} from "../../base";
+import bin from "./binance.json";
+test("数值相同也要单查计价和币名",()=>{
+  const m=bin.manifest as Manifest;
+  const f={module:"binance",output:"candles",params:{symbol:"BTCUSDT",period:"1h"}};
+  expect(checkUnits(f,m).coin).toBe("BTC");
+  const bad:Record<string,string>[]=[{"*":"USDT"},{"*USDT":"USDC"}];
+  for(const symbols of bad)expect(()=>checkUnits(f,{...m,symbols})).toThrow();
+});

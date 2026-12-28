@@ -54,7 +54,7 @@
       "try":{"symbol":"BTC-USDT-SWAP","period":"5m"}
     },
     "liquidation": {
-      "title":"爆仓", "kind":"liquidation@1", "unit":"币", "past":"recent", "live":{"every":15000},
+      "title":"爆仓（破产价）", "kind":"liquidation@1", "unit":"币", "past":"recent", "live":{"every":15000},
       "params":{"symbol":"text"}, "try":{"symbol":"BTC-USDT-SWAP"}
     }
   }

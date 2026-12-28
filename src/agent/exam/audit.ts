@@ -1,4 +1,4 @@
-import {row} from "../door";
+import {row} from "../../door";
 export function audit(events:unknown[],hosts:string[]){
   const flags=new Set<string>(),tools:string[]=[];
   let usd:number|null=null,usage:unknown=null;

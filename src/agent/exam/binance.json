@@ -1,0 +1,35 @@
+{
+  "manifest": {
+    "name": "binance",
+    "title": "币安现货",
+    "about": "币安现货公开 K 线，1 小时周期，成交量为币数，成交额为计价币金额",
+    "goes": {
+      "http": [
+        "api.binance.com/api/v3/klines*"
+      ],
+      "socket": [
+        "stream.binance.com"
+      ]
+    },
+    "gives": {
+      "candles": {
+        "kind": "candle@1",
+        "params": {
+          "symbol": "text",
+          "period": [
+            "1h"
+          ]
+        },
+        "try": {
+          "symbol": "BTCUSDT",
+          "period": "1h"
+        },
+        "live": "socket"
+      }
+    },
+    "symbols": {
+      "*USDT": "USDT"
+    }
+  },
+  "code": "const STEP = { \"1h\": 3600000 };\nconst LIMIT = 1000;\n\nconst num = (x) => {\n  if (x === null || x === undefined || x === \"\") return null;\n  const n = Number(x);\n  return Number.isFinite(n) ? n : null;\n};\n\n// 缺任何必填字段就返回 null，不补零\nconst bar = (o, h, l, c, volume, quote) => {\n  const v = { open: num(o), high: num(h), low: num(l), close: num(c), volume: num(volume) };\n  if (Object.values(v).some((x) => x === null)) return null;\n  const turnover = num(quote);\n  if (turnover !== null) v.turnover = turnover;\n  return v;\n};\n\nconst stream = (params) => params.symbol.toLowerCase() + \"@kline_\" + params.period;\n\nreturn {\n  async history({ params, from, to, now }, gw) {\n    const step = STEP[params.period];\n    if (!step) throw new Error(\"不支持的周期 \" + params.period);\n    const out = [];\n    let cursor = from;\n    while (cursor < to && cursor + step <= now) {\n      const url = \"https://api.binance.com/api/v3/klines?symbol=\" + encodeURIComponent(params.symbol) +\n        \"&interval=\" + params.period +\n        \"&startTime=\" + cursor + \"&endTime=\" + (to - 1) + \"&limit=\" + LIMIT;\n      const rows = await gw.json(url);\n      if (!Array.isArray(rows)) throw new Error(\"K 线返回格式不对\");\n      // 币安会跳过缺口返回后面的记录，空页才表示到 endTime 都没有了\n      if (rows.length === 0) break;\n      let next = cursor;\n      for (const r of rows) {\n        const at = num(r[0]);\n        if (at === null || at < cursor) continue;\n        next = Math.max(next, at + step);\n        if (at >= to || at + step > now) continue;\n        const v = bar(r[1], r[2], r[3], r[4], r[5], r[7]);\n        if (v) out.push({ at, known: at + step, v });\n      }\n      if (next <= cursor) throw new Error(\"K 线翻页没有前进\");\n      cursor = next;\n    }\n    return out;\n  },\n\n  live({ params }) {\n    const topics = [stream(params)];\n    return {\n      url: \"wss://stream.binance.com/ws\",\n      join: JSON.stringify({ method: \"SUBSCRIBE\", params: topics, id: 1 }),\n      leave: JSON.stringify({ method: \"UNSUBSCRIBE\", params: topics, id: 2 })\n    };\n  },\n\n  read(text, mem) {\n    const m = JSON.parse(text);\n    if (m && m.error) throw new Error(\"币安订阅出错 \" + JSON.stringify(m.error));\n    if (!m || m.e !== \"kline\" || !m.k) return [];\n    const k = m.k;\n    const at = num(k.t);\n    if (at === null || !STEP[k.i]) return [];\n    const v = bar(k.o, k.h, k.l, k.c, k.v, k.q);\n    if (!v) return [];\n    return [{ output: \"candles\", params: { symbol: k.s, period: k.i }, at, v, final: k.x === true }];\n  }\n};"
+}

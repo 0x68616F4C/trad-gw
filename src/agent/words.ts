@@ -24,12 +24,18 @@ export function output(f: Found, feed: Feed) {
   return gives && Object.hasOwn(gives,feed.output) ? gives[feed.output] : undefined;
 }
 
-export function status(state: State, last:number|null, feed:Feed, out?:Output, known?:number, collecting=true) {
+export function status(state: State, last:number|null, feed:Feed, out?:Output, known?:number, collecting=true, past=false) {
   const name = {off:"没在收",error:"出错",down:"已断线",live:collecting?"在收":"查询前没在收",filling:"正在补"}[state.is];
   const k = out && kind(out.kind);
   const width = spanMs(String(feed.params.period)) ?? 0;
-  const stale = k && !k.rare && last !== null && Date.now() - (known ?? last+width) > k.staleMs;
-  return [name,state.why,stale?"已过期":"",last===null?"暂无数据":(k?.rare?"最后一条 ":"最新 ")+local(last)].filter(Boolean).join("，");
+  const stale = !past && k && !k.rare && last !== null && Date.now() - (known ?? last+width) > k.staleMs;
+  return [name,state.why,stale?"已过期":"",last===null?"暂无数据":(past?"这段最后一条 ":k?.rare?"最后一条 ":"最新 ")+local(last)].filter(Boolean).join("，");
+}
+
+export function collection(out:Output|undefined,always:boolean) {
+  if(always)return "一直收，关图后也收";
+  if(!out?.live)return "";
+  return "仅按需收，无人使用后会停"+(out.past===false||out.past==="recent"?"，停收期间可能补不齐":"")+"。用户明确要持续收时用 switch(on:true)";
 }
 
 export function find(f:Found, where?:string) {
@@ -38,13 +44,16 @@ export function find(f:Found, where?:string) {
     catch { return "单位未知"; }
   }
   return [
-    ...f.feeds.map(x=>status(x.state,x.state.last,x.feed,output(f,x.feed))+" "+JSON.stringify(x.feed)+" "+measure(x.feed)+(x.always?" 一直收":"")),
-    f.pick ? "选区 "+f.pick.span.map(local).join(" 至 ")+" "+JSON.stringify(f.pick.feed) : "无选区",
+    ...f.feeds.map(x=>{
+      const out=output(f,x.feed);
+      return [status(x.state,x.state.last,x.feed,out),JSON.stringify(x.feed),measure(x.feed),collection(out,x.always)].filter(Boolean).join(" ");
+    }),
+    f.pick ? "选区 "+f.pick.span.map(local).join(" 至 ")+" "+JSON.stringify(f.pick.feed)+"，用户问这段时，先用 mark 标上结论再回答" : "无选区",
     ...f.blocks.map(b=>"块 "+b.block+(b.here?" 可见":" 不可见")+(where && b.beside===where?" 本会话旁":"")+" "+JSON.stringify(where && b.owner===where ? b.menu : {...b.menu,title:undefined})),
     ...f.modules.map(m=>[m.name,m.live?"已上线":"未上线",m.manifest?.title,
       m.manifest?.symbols?"symbols="+JSON.stringify(m.manifest.symbols):"",
       m.manifest?.needs?"输入 "+JSON.stringify(m.manifest.needs):"",
-      ...Object.entries(m.manifest?.gives??{}).map(([key,v])=>key+" "+v.kind+" "+(v.unit??(m.manifest?.needs?"跟随输入":"计价"))+" params="+JSON.stringify(v.params)),
+      ...Object.entries(m.manifest?.gives??{}).map(([key,v])=>key+(v.title?"（"+v.title+"）":"")+" "+v.kind+" "+(v.unit??(m.manifest?.needs?"跟随输入":"计价"))+" params="+JSON.stringify(v.params)),
       ...m.errors].filter(Boolean).join(" ")),
     f.modules.length?"":"暂无模块",f.blocks.length?"":"暂无块",
   ].filter(Boolean).join("\n");

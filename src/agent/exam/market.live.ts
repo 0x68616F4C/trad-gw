@@ -1,6 +1,6 @@
-import {openNet,type Net} from "../net";
-import {row} from "../door";
-import type {Item} from "../base";
+import {openNet,type Net} from "../../net";
+import {row} from "../../door";
+import type {Item} from "../../base";
 import {decode,hour,packet,score} from "./compare";
 
 export async function history(name:string,end:number,signal:AbortSignal){

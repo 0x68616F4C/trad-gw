@@ -23,6 +23,10 @@ export async function status(ai: AI, path = process.env.PATH) {
   return "unknown";
 }
 
+// 用户在图上选中一段后按回车，送给 AI 的话。
+export const ask = (block: string, pick: object) =>
+  "请分析块 "+block+" 里选中的这段行情，先用 query 核对数据和缺口，再用 mark 把结论标在图上，最后回答。"+JSON.stringify(pick);
+
 type Options = { exec: string[]; read?: boolean; env?: string[] };
 export function launch(ai: AI, prompt: string, {exec, read, env = positionEnv}: Options): string[] {
   const [command, ...args] = exec;

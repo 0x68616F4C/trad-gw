@@ -4,7 +4,7 @@ import { kind, spanOf, units } from "../kinds";
 import { checkMenu } from "../menu";
 import { guide } from "./prompts";
 import { download } from "./download";
-import { find, limit, local, output, parse, report, save } from "./words";
+import { collection, find, limit, local, output, parse, report, save } from "./words";
 
 export type Context = {
   ask: Client["call"]; read?: boolean; home?: string; where?: string;
@@ -20,15 +20,15 @@ function tool(name:string, description:string, properties:Row, required=Object.k
     annotations:{readOnlyHint:["find","query","guide","draft"].includes(name)}};
 }
 export const tools = [
-  tool("find","先看现状、可用数据、块和最近选区。",{}),
+  tool("find","问行情先查这里，纯概念不用工具。查看收集方式、数据、块和选区。",{}),
   tool("query","取一段数据，含 from 不含 to。默认到现在，往前十个周期或十分钟。save 为 true、多页或太长时存 CSV。未下载完按返回的 from 续查。",{feed,from:time,to:time,save:flag},["feed"]),
   tool("guide","取写法。source 取数据，calc 计算，show 摆块，review 挑毛病。",{topic:{...str,enum:["source","calc","show","review"]}}),
   tool("draft","看模块最近一版清单、代码、检查和错误。",{name:str}),
   tool("propose","请用户批准模块访问新域名。说明用途，没批准就停。",{name:str,title:str,hosts:{type:"array",items:str},why:str}),
   tool("write","交一版模块，检查通过自动上线。先 guide 看写法。",{name:str,manifest:obj,code:str}),
-  tool("show","在会话旁摆一块，只交 menu。带块编号 block 则替换，menu 为 null 则移除。先 guide 看菜单。",{block:str,menu:{type:["object","null"]}},["menu"]),
-  tool("mark","标一句结论。跨周期显示，数值按标记时的行情固定。别写数字，用 {open} {high} {low} {close} {value} {change}。",{feed,at:time,text:str}),
-  tool("switch","用户明说才切换。on 为 true 一直收，false 看的时候收。",{feed,on:flag}),
+  tool("show","在会话旁摆一块，只交 menu。比较多条序列先用 calc 统一单位和周期，再叠在同一格。带块编号 block 则替换，menu 为 null 则移除。先 guide 看菜单。",{block:str,menu:{type:["object","null"]}},["menu"]),
+  tool("mark","把一句结论标在图上那一根，问到选区时用。跨周期显示，数值按标记时的行情固定。别写数字，用 {open} {high} {low} {close} {value} {change}。",{feed,at:time,text:str}),
+  tool("switch","用户明说持续收就设 on:true，即使此刻在收也要核实收集方式。on:false 改为按需收。",{feed,on:flag}),
 ];
 
 async function run(name:string, args:unknown, ctx:Context, signal:AbortSignal) {
@@ -84,18 +84,21 @@ async function run(name:string, args:unknown, ctx:Context, signal:AbortSignal) {
       const block=a.block===undefined?undefined:word(a.block,"block");
       if(a.menu===null && !block) throw Error("请填要移除的 block 编号");
       let menu=null;
+      const notes=new Set<string>();
       if(a.menu!==null) {
         row(a.menu);
         const found=await ask({do:"find"});
         menu=checkMenu(a.menu,f=>{
           const out=output(found,f);
+          if(out?.live&&(out.past===false||out.past==="recent"))
+            notes.add(f.module+"."+f.output+" "+JSON.stringify(f.params)+" "+collection(out,found.feeds.some(x=>x.key===feedKey(f)&&x.always)));
           return out?{kind:out.kind,...units(f,name=>found.modules.find(m=>m.name===name)?.manifest)}:"请先 find 查看可用产出";
         });
       }
       signal.throwIfAborted();
       const r=await ask({do:"show",block,menu});
       if(menu && r.here===false) return "菜单已换，但这块现在不在窗口里（块 "+word(r.block,"块编号")+"）";
-      return (menu===null?"已移除":block?"已更新":"已放在这个会话旁边，")+"块 "+word(r.block,"块编号");
+      return (menu===null?"已移除":block?"已更新":"已放在这个会话旁边，")+"块 "+word(r.block,"块编号")+[...notes].map(x=>"\n"+x).join("");
     }
     case "mark": {
       const at=parse(a.at), text=word(a.text,"text",1024);

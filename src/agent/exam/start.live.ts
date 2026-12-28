@@ -3,11 +3,11 @@ import {PassThrough} from "node:stream";
 import {openTerm} from "../../term";
 import {positionEnv} from "../../desk";
 import type {Client} from "../../door";
-import {start} from "../start";
-import okx from "./okx.json";
-import binance from "./binance.json";
-import hyperliquid from "./hyperliquid.json";
-export {block} from "../block";
+import {start} from "../../app/start";
+import okx from "../../app/starters/okx.json";
+import binance from "../../app/starters/binance.json";
+import hyperliquid from "../../app/starters/hyperliquid.json";
+export {block} from "../../app/block";
 export const markets=[okx,binance,hyperliquid];
 
 export async function terminal(){

@@ -192,9 +192,8 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       if (!await ready) return;
       const ai=await client.call({do:"setting",key:"ai"});
       if (ai!=="codex" && ai!=="claude") throw Error("请先在开始页选择 AI");
-      const {launch}=await import("../agent");
-      const prompt="请分析块 "+id+" 里选中的这段行情，先用 query 核对数据和缺口。"+JSON.stringify({feed,from,to});
-      await client.call({do:"open",argv:launch(ai,prompt,{exec}),label:"分析选区",beside:where});
+      const agent=await import("../agent");
+      await client.call({do:"open",argv:agent.launch(ai,agent.ask(id,{feed,from,to}),{exec}),label:"分析选区",beside:where});
     } finally {asking=false;}
   }
 
