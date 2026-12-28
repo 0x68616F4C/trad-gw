@@ -162,6 +162,17 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     expect(hashes[sleeping]).not.toBe(hashes[sleeping-1]);
     expect(hashes[sleeping]).toBe(hashes.at(-1));
     expect(overlap).toBe(false);
+    const hinted=hashes.at(-1);
+    input.write(" ");
+    await wait(()=>hashes.at(-1)!==hinted);
+    let title="";
+    term.title=s=>{title=s};
+    await start.call({do:"show",block:shown.block,menu:{block:"table",title:"表格",feed}});
+    await wait(()=>title==="表格");
+    input.write("u");
+    await wait(()=>title==="盘口");
+    input.write("U");
+    await wait(()=>title==="表格");
     const funding={module:"fake",output:"funding",params:{symbol:"A"}};
     await start.call({do:"show",block:shown.block,menu:{block:"chart",title:"资金费率",
       panes:[{layers:[{as:"bars",feed:funding}]}]}});

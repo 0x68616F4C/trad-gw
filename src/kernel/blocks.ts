@@ -3,7 +3,7 @@ import { cleanParams, feedOf, type Feed, type Item } from "../base";
 import { units, kind, spanOf, identity, type Kind } from "../kinds";
 import { checkMenu } from "../menu";
 import type { Store } from "../store";
-import { id, number, word, type Block, type Hello, type Id, type Open, type Push, type Row } from "../door";
+import { id, number, row, word, type Block, type Hello, type Id, type Open, type Push, type Row } from "../door";
 import type { Modules } from "./modules";
 import { mergeItems, order } from "./history";
 import { openNotes } from "./notes";
@@ -83,16 +83,16 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
     look(f, [], allowStopped);
     return f;
   }
-  function save(b: Saved) {
+  function save(b: Saved, menu?: Block["menu"]) {
+    store.block(b.block, "blocks", b, menu);
     blocks.set(b.block, b);
-    store.block(b.block, "blocks", b);
   }
   function get(key: string) {
     const b = blocks.get(key);
     if (!b) throw Error("找不到块 " + key + "，请用 find 查看块编号");
     return b;
   }
-  async function show(who: string, x: Row) {
+  async function show(who: string, x: Row, origin?: Hello) {
     const old = x.block === undefined ? undefined : get(word(x.block, "block"));
     if (x.menu === null || x.menu === undefined) {
       if (old && !old.where && x.menu === null) {
@@ -118,8 +118,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
     const prior = [...blocks.values()].reverse().find((b) => b.owner === who && b.here && b.where);
     const b: Saved = { block, menu, editor: who, owner: who, beside: prior?.where ?? who, version: 1, here: true };
     if (old) Object.assign(b, old, { menu, editor: who, version: old.version + 1 });
-    save(b);
-    store.idea("block:" + block, { menu, picks: [], marks: [], lines: ["", "", ""] });
+    save(b, menu);
     if (!old?.where) {
       try {
         b.where = await desk({
@@ -138,7 +137,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
         throw Error(`菜单已保存为块 ${block}，请在开始页重开这块图。${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    if (old) for (const v of views) if (v.h.block === block) v.menu(b);
+    if (old) for (const v of views) if (v.h.block === block) v.menu(b, v.h !== origin);
     return { block, where: b.where!, here: b.here };
   }
   function attach(h: Hello, who: string, send: Send, discard: (prefix: string) => void) {
@@ -189,9 +188,14 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       visibility() {
         send({ do: "seen", here, visible: here && !background.has(who) }, "seen");
       },
-      menu(b: Block) {
+      undo() {
+        const block = word(h.block, "block");
+        const menu = store.previous(block);
+        if (menu !== undefined) return show(who, { block, menu: row(menu) }, h);
+      },
+      menu(b: Block, changed = false) {
         clear();
-        send({ do: "menu", menu: b.menu }, "menu");
+        send({ do: "menu", menu: b.menu, changed }, "menu");
       },
       seen(where: string, on: boolean) {
         if (who !== where) return;

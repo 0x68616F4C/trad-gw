@@ -67,7 +67,7 @@ export function push(x: Row): Push {
   switch (x.do) {
     case "colors": bool(x.red,"red"); break;
     case "seen": bool(x.here,"here"); bool(x.visible,"visible"); break;
-    case "menu": menu(x.menu); break;
+    case "menu": menu(x.menu); bool(x.changed,"changed"); break;
     case "state": id(x.sub); state(x.state); break;
     case "past": case "now":
       id(x.sub);

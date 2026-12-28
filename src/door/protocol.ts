@@ -13,6 +13,7 @@ export type Id = string | number;
 export type Open = { argv: string[]; label: string; beside?: string; side?: "right" | "below" };
 export type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number; since?: number|null; covers?: Span[] };
 export type Ask =
+  | { do: "undo" }
   | { do: "find" }
   | { do: "settings" }
   | { do: "revoke"; name:string; host:string }
@@ -35,7 +36,7 @@ export type Ask =
 export type Push =
   | { do:"colors"; red:boolean }
   | { do: "seen"; here: boolean; visible: boolean }
-  | { do: "menu"; menu: Menu }
+  | { do: "menu"; menu: Menu; changed: boolean }
   | { do: "past"; sub: Id; items: Item[]; covers: Span[] }
   | { do: "now"; sub: Id; items: Item[] }
   | { do: "state"; sub: Id; state: State }
@@ -73,7 +74,7 @@ export const rights: Record<Ask["do"], readonly Role[]> = {
   draft: ["agent","block","desk","start"],
   propose: ["agent","start"], write: ["agent","start"], show: ["agent","start"],
   mark: ["agent","start"], switch: ["agent","start"],
-  use: ["block"], drop: ["block"], more: ["block"], pick: ["block"],
+  use: ["block"], drop: ["block"], more: ["block"], pick: ["block"], undo: ["block"],
   open: ["block","start"], setting: ["block","start"],
   settings: ["start"], revoke: ["start"],
   rollback: ["start"], stop: ["start"], start: ["start"], forget: ["start"], seen: ["desk"],

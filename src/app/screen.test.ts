@@ -63,10 +63,11 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
       const v=s.items.at(-1)!.v;
       v.close=90+Math.sin(i)*12;
       v.volume=i%9;
-      await paint(menu,data,"");
+      const hint=i===8?"图已改，按 U 退回":"";
+      await paint(menu,data,"",hint);
       draw(canvas.getContext("2d"),{
         w,h,ratio:2,theme,title:menu.title,view:view.range,marks:[],cursor:view.cursor,pick:view.pick,
-        state:{tone:"live",text:"实时"},
+        state:{tone:"live",text:hint || "实时"},
         panes:kinds.map(as=>({layers:[{as,name:as==="volume"?"成交量":layers[as].name,unit:as==="volume"?"":"元",items:s.items,covers:s.covers}]}))
       });
       expect(copy.equals(canvas.data()),"第 "+i+" 帧").toBe(true);

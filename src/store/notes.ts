@@ -3,13 +3,24 @@ import { type Feed, feedKey, noteKey, feedOf, type Span } from "../base/index";
 
 type Mark = { feed: Feed; at: number; text: string; session: string };
 type Pick = { feed: Feed; span: Span };
-export type Idea = { menu: unknown; picks: Pick[]; marks: Mark[]; lines: [string, string, string] };
 
 export function notes(db: Database, now: () => number) {
-  function block(id: string, page: string, menu: unknown) {
-    db.query("INSERT OR REPLACE INTO block VALUES(?,?,?)").run(id, page, JSON.stringify(menu));
+  const block = db.transaction((id: string, page: string, state: unknown, menu?: unknown) => {
+    db.query("INSERT OR REPLACE INTO block VALUES(?,?,?)").run(id, page, JSON.stringify(state));
+    if (menu === undefined) return;
+    db.query("INSERT INTO idea(block,menu) VALUES(?,?)").run(id, JSON.stringify(menu));
+    db.query(`DELETE FROM idea WHERE block=?1 AND seq < (
+      SELECT seq FROM idea WHERE block=?1 ORDER BY seq DESC LIMIT 1 OFFSET 19)`).run(id);
+  }).immediate;
+  function previous(id: string): unknown {
+    const row = db.query<{ menu: string }, [string]>(
+      `SELECT menu FROM idea WHERE block=?1 AND menu <> (
+        SELECT menu FROM idea WHERE block=?1 ORDER BY seq DESC LIMIT 1) ORDER BY seq DESC LIMIT 1`,
+    ).get(id);
+    if (row) return JSON.parse(row.menu);
   }
   const dropBlock = db.transaction((id: string) => {
+    db.query("DELETE FROM idea WHERE block=?").run(id);
     db.query("DELETE FROM pick WHERE id=?").run(id);
     db.query("DELETE FROM block WHERE id=?").run(id);
   }).immediate;
@@ -61,15 +72,6 @@ export function notes(db: Database, now: () => number) {
       "SELECT id,at,text,session FROM mark WHERE feed=? ORDER BY at,id",
     ).all(feedKey(feed)).map((r) => ({ ...r, feed }));
   }
-  function idea(name: string, snapshot: Idea) {
-    db.query("INSERT INTO idea(name,at,snapshot) VALUES(?,?,?)").run(name, now(), JSON.stringify(snapshot));
-  }
-  function ideas(name: string) {
-    return db.query<{ at: number; snapshot: string }, [string]>(
-      "SELECT at,snapshot FROM idea WHERE name=? ORDER BY seq",
-    )
-      .all(name).map((r) => ({ at: r.at, snapshot: JSON.parse(r.snapshot) as Idea }));
-  }
   function event(who: string, action: string, kind: "action" | "machine" = "action") {
     db.query("INSERT INTO event(who,at,action,machine) VALUES(?,?,?,?)").run(who, now(), action, Number(kind === "machine"));
   }
@@ -83,5 +85,5 @@ export function notes(db: Database, now: () => number) {
       WHERE ?1 = '' OR substr(action, 1, length(?1)) = ?1
       ORDER BY seq DESC LIMIT ?2`).all(prefix, limit ?? -1).reverse();
   }
-  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, related, sessions, forget, idea, ideas, event, events };
+  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, related, sessions, forget, previous, event, events };
 }

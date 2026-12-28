@@ -34,7 +34,7 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
   let canvas:Canvas|undefined, tracker:ReturnType<typeof track>|undefined;
   let pixels:Buffer|undefined, height=0, signature="";
   let last:Menu|undefined, lastTheme:Scene["theme"]|undefined, frame={};
-  return async (menu:Menu, data:Map<string,Series>, message:string) => {
+  return async (menu:Menu, data:Map<string,Series>, message:string, hint="") => {
     const {w,h,ratio}=geometry(term);
     const theme=term.look().dark ? night : day;
     const all=[...data.values()];
@@ -48,6 +48,7 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
       }
       return caption(s.feed,s.out,modules.get(s.feed.module));
     });
+    if (hint && !message) state.text=hint;
     if (!canvas || canvas.width!==w || height!==h) {
       if (pixels?.buffer instanceof ArrayBuffer) pixels.buffer.transfer(0);
       pixels=undefined;
@@ -86,7 +87,7 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
       ctx.fillStyle=theme.ink;
       ctx.font='14px Arial, "PingFang SC", sans-serif';
       ctx.textAlign="left";
-      ctx.fillText(state.tone==="stale"?state.text:"请拉大窗口查看 "+menu.title,8,Math.min(h/ratio,24),Math.max(1,w/ratio-16));
+      ctx.fillText(state.tone==="stale" || hint?state.text:"请拉大窗口查看 "+menu.title,8,Math.min(h/ratio,24),Math.max(1,w/ratio-16));
       return present();
     }
     if (menu.block!=="chart") {
