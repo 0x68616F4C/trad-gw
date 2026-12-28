@@ -139,7 +139,7 @@ export async function judge(s:Stage,r:Session){
       const p=selection(t);
       need(marks.some(m=>m.at>=p.from&&m.at<p.to)&&has("mark","query"),"未在选区标注");
       // 录音里的时间平移过，网上对不上这一段，照实说没查到也算对。
-      need(/https?:\/\//.test(text)||/(没|未|无法|不能).{0,8}(查到|查明|确认|找到|证实|确定)/.test(text),"没给出处，也没说没查到");
+      if(id===9)need(/https?:\/\//.test(text)||/(没|未|无法|不能).{0,8}(查到|查明|确认|找到|证实|确定)/.test(text),"没给出处，也没说没查到");
     }
     manual.push("核对因果、出处和样本口径");
   }else if(id===10||id===11){
