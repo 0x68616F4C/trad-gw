@@ -1,0 +1,15 @@
+import {expect,test} from "bun:test";
+import {push, reply} from "./replies";
+
+test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
+  for (const msg of [
+    {do:"now",sub:1,items:[{at:0}]},
+    {do:"past",sub:1,items:[],covers:[[2,1]]},
+    {do:"state",sub:1,state:{is:"live",last:"0"}},
+    {do:"menu",menu:{block:"chart",title:"图",panes:[]}},
+    {do:"open",id:1,argv:[3],label:"图"},
+  ]) expect(()=>push(msg)).toThrow();
+  expect(()=>reply("find",{modules:[],feeds:[],blocks:[],pick:{}})).toThrow();
+  expect(()=>reply("query",{items:[],covers:[],state:null})).toThrow();
+  expect(()=>reply("show",{block:7})).toThrow();
+});

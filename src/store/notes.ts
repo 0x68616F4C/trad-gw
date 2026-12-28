@@ -9,6 +9,20 @@ export function notes(db: Database, now: () => number) {
   function block(id: string, page: string, menu: unknown) {
     db.query("INSERT OR REPLACE INTO block VALUES(?,?,?)").run(id, page, JSON.stringify(menu));
   }
+  const dropBlock = db.transaction((id: string) => {
+    db.query("DELETE FROM pick WHERE id=?").run(id);
+    db.query("DELETE FROM block WHERE id=?").run(id);
+  }).immediate;
+
+  function setting(key: string, value?: string) {
+    if (value !== undefined) {
+      db.run("CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      db.query("INSERT OR REPLACE INTO setting VALUES(?,?)").run(key, value);
+    } else if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='setting'").get()) {
+      return null;
+    }
+    return db.query<{value: string}, [string]>("SELECT value FROM setting WHERE key=?").get(key)?.value ?? null;
+  }
   function blocks(page: string) {
     return db.query<{ id: string; menu: string }, [string]>("SELECT id,menu FROM block WHERE page=? ORDER BY id")
       .all(page).map((r) => ({ id: r.id, menu: JSON.parse(r.menu) as unknown }));
@@ -19,6 +33,16 @@ export function notes(db: Database, now: () => number) {
   function picks() {
     return db.query<{ id: string; feed: string; start: number; end: number }, []>("SELECT * FROM pick ORDER BY id")
       .all().map((r) => ({ id: r.id, feed: feedOf(r.feed), span: [r.start, r.end] as Span }));
+  }
+  function lastPick() {
+    // pick 用 REPLACE，每次选择都会拿到新的行号。
+    const r = db.query<{ id: string; feed: string; start: number; end: number }, []>(
+      "SELECT * FROM pick ORDER BY rowid DESC LIMIT 1",
+    ).get();
+    return r ? { id: r.id, feed: feedOf(r.feed), span: [r.start, r.end] as Span } : null;
+  }
+  function forget(session: string) {
+    db.query("DELETE FROM mark WHERE session=?").run(session);
   }
   function mark({ feed, at, text, session }: Mark) {
     db.query("INSERT INTO mark(feed,at,text,session) VALUES(?,?,?,?)").run(feedKey(feed), at, text, session);
@@ -50,5 +74,5 @@ export function notes(db: Database, now: () => number) {
       WHERE ?1 = '' OR substr(action, 1, length(?1)) = ?1
       ORDER BY seq DESC LIMIT ?2`).all(prefix, limit ?? -1).reverse();
   }
-  return { block, blocks, pick, picks, mark, marks, idea, ideas, event, events };
+  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, forget, idea, ideas, event, events };
 }
