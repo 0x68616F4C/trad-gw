@@ -1,4 +1,4 @@
-import { check, target, type Gate, type Options } from "./gate.ts";
+import { owner, check, target, type Gate, type Options } from "./gate.ts";
 
 export type Say = { url: string; join?: string; leave?: string; ping?: string };
 export type On = {
@@ -158,5 +158,11 @@ export function lines({ dial, now = Date.now }: Options) {
     timer ??= setInterval(sweep,1000);
     return pool.get(key)!.add({ gate, say: { ...say }, on });
   }
-  return { join, close() { for (const line of pool.values()) line.close() } };
+  function revoke(name:string,host:string) {
+    for(const [key,line] of pool){
+      const [module,url]=JSON.parse(key);
+      if(owner(module)===name&&new URL(url).hostname===host)line.close();
+    }
+  }
+  return { join, revoke, close() { for (const line of pool.values()) line.close() } };
 }

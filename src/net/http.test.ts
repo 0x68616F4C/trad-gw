@@ -120,3 +120,14 @@ test("已有并发时 429 让全站等，其他模块也不能抢跑", async () 
   expect(log[2]!.at-log[0]!.at).toBeGreaterThanOrEqual(578);
   expect(log[3]!.at-log[2]!.at).toBeGreaterThanOrEqual(118);
 });
+
+test("收回许可立刻中止已到站的请求",async()=>{
+  const {net,fake,log}=setup();
+  fake.delay(3000);
+  // 内核取数时名字带版本号，收回时只给模块名。
+  const pending=net.http({...gate,module:gate.module+"@3"},one);
+  for(let i=0;i<100&&!log.length;i++)await Bun.sleep(5);
+  expect(log).toHaveLength(1);
+  net.revoke(gate.module,"one.test");
+  await expect(pending).rejects.toThrow("收回");
+});

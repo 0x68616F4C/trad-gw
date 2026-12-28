@@ -63,6 +63,7 @@ function menu(x: unknown) {
 
 export function push(x: Row): Push {
   switch (x.do) {
+    case "colors": bool(x.red,"red"); break;
     case "seen": bool(x.here,"here"); break;
     case "menu": menu(x.menu); break;
     case "state": id(x.sub); state(x.state); break;
@@ -153,6 +154,10 @@ function found(x: Row) {
 
 export function reply(op: Ask["do"], value: unknown) {
   switch (op) {
+    case "settings":
+      list(row(value).kept).forEach(f=>feed(f));
+      for(const p of list(row(value).permits)){word(row(p).name,"name");word(row(p).host,"host")}
+      break;
     case "find": found(row(value)); break;
     case "query": {
       const r = row(value);

@@ -19,7 +19,7 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
     let menu:Menu={block:"chart",title:"行情",panes:kinds.map(as=>({layers:[{as,feed}]}))};
     const view=new View();
     const modules=new Map([[feed.module,{name:feed.module,title:layers.candles.name,about:"",gives:{candles:s.out}}]]);
-    const paint=screen(term,view,modules);
+    let paint=screen(term,view,modules);
     view.reset(60000,false,820,60000*86-1);
     const {from,to}=view.range;
     for(let at=from;at<to;at+=60000)
@@ -55,6 +55,11 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
       if(i===10)view.cursor={x:386,y:347};
       if(i===11)view.pick=[from+120000,from+360000];
       if(i===12)view.cursor=undefined;
+      if(i===13){
+        paint=screen(term,view,modules,true);
+        theme={...light,up:light.down,down:light.up};
+        reset=true;
+      }
       const v=s.items.at(-1)!.v;
       v.close=90+Math.sin(i)*12;
       v.volume=i%9;
@@ -75,7 +80,7 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
       await paint(menu,data,"");
       const fresh=screen({...term,picture:async bytes=>{
         expect(copy.equals(bytes)).toBe(true);
-      }},view,modules);
+      }},view,modules,true);
       await fresh(menu,data,"");
     }
   } finally {term.close();}

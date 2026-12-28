@@ -26,6 +26,7 @@ function reason(e: unknown) {
 
 export function openDoor({path,build,argv,modules,store,count,replace}:Options) {
   const sockets=new Set<Socket>();
+  const charts=new Set<Socket>();
   const jobs=new Map<Id,Job>();
   let desk:Socket|undefined, serial=0, guests=0, closing=false;
   const blocks=openBlocks({store,modules,argv,desk(msg) {
@@ -75,7 +76,11 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       who=h.where ?? initial?.where ?? h.as+":"+crypto.randomUUID();
       view=blocks.attach(h,who,send,box.discard);
       send({do:"welcome",build});
-      if (h.as==="block") view.visibility();
+      if (h.as==="block") {
+        charts.add(socket);
+        view.visibility();
+        send({do:"colors",red:store.setting("colors")==="red"});
+      }
       if (initial) view.menu(initial);
       socket.timeout(0);
       joined=true;
@@ -121,9 +126,18 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         case "rollback": modules.rollback(who,name(),number(x.n,"n"));break;
         case "stop": modules.stop(who,name());break;
         case "start": modules.start(who,name());break;
+        case "settings": return {permits:store.grants(),kept:store.kept()};
+        case "revoke": modules.revoke(who,name(),word(x.host,"host"));break;
         case "setting": {
+          if("value" in x && h!.as!=="start") throw Error("无权修改设置，请在开始页操作");
           const key=word(x.key,"key");
-          if (key!=="theme" && key!=="ai") throw Error("key 请填 theme 或 ai");
+          if(key==="colors" && "value" in x){
+            if(x.value!=="green"&&x.value!=="red")throw Error("涨色请选 green 或 red");
+            store.setting(key,x.value);
+            for(const chart of charts)chart.data.send({do:"colors",red:x.value==="red"});
+            return x.value;
+          }
+          if (key!=="theme" && key!=="ai" && key!=="colors") throw Error("key 请填 theme、colors 或 ai");
           return store.setting(key,"value" in x ? word(x.value,"value") : undefined);
         }
         case "seen": blocks.seen(word(x.where,"where"),bool(x.here,"here"));break;
@@ -151,6 +165,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     return {read,send,drain:box.drain,close() {
       if(dead) return;
       dead=true;
+      charts.delete(socket);
       sockets.delete(socket);
       if(socket===desk) {
         desk=undefined;

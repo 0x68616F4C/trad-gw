@@ -14,7 +14,7 @@ try {
   // 沙箱和应用有各自的入口，沙箱启动时不能初始化终端或画图库。
   const entry=join(tmp,"gw.ts");
   const source=(path:string)=>JSON.stringify(join(import.meta.dir,"src",path));
-  writeFileSync(entry,`if(process.argv[2]==="module") await import(${source("box/host.ts")});
+  writeFileSync(entry,`if(process.argv[2]==="module"&&process.argv.length===3) await import(${source("box/host.ts")});
     else await import(${source("app/main.ts")});`);
   const result=Bun.spawnSync([process.execPath,"build",entry,"--compile","--outfile","dist/gw",
     "--no-compile-autoload-bunfig","--no-compile-autoload-dotenv",

@@ -1,4 +1,4 @@
-import { check, target, type Gate, type Options } from "./gate.ts";
+import { check, owner, target, type Gate, type Options } from "./gate.ts";
 
 export type HttpAsk = { url: string; method?: "GET" | "POST"; headers?: Record<string,string>; body?: string };
 export type HttpReply = { status: number; body: string };
@@ -46,6 +46,7 @@ type Queue = { pending: Task[]; active: number; next: number; timer?: ReturnType
 
 export function requests({ dial, now = Date.now }: Options) {
   const queues = new Map<string, Queue>();
+  const active=new Map<AbortController,{name:string;host:string}>();
   const stop = new AbortController();
 
   function pump(queue: Queue) {
@@ -79,6 +80,7 @@ export function requests({ dial, now = Date.now }: Options) {
       stop.signal.throwIfAborted();
       check(gate, url.href, false);
       const limit = new AbortController();
+      active.set(limit,{name:gate.module,host:url.hostname});
       const timeout = setTimeout(() => limit.abort(Error("请求超过 20 秒，请稍后再试")), 20000);
       const signal = AbortSignal.any([stop.signal, limit.signal]);
       try {
@@ -108,6 +110,7 @@ export function requests({ dial, now = Date.now }: Options) {
         signal.throwIfAborted();
         throw error;
       } finally {
+        active.delete(limit);
         clearTimeout(timeout);
         limit.abort();
       }
@@ -125,5 +128,8 @@ export function requests({ dial, now = Date.now }: Options) {
     }
     queues.clear();
   }
-  return { http, close };
+  function revoke(name:string,host:string){
+    for(const [limit,site] of active)if(owner(site.name)===name&&site.host===host)limit.abort(Error("网站许可已收回，请重新申请"));
+  }
+  return { http, revoke, close };
 }

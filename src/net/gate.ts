@@ -35,3 +35,6 @@ export function target(url: URL, dial: Options["dial"]) {
   origin.search = url.search;
   return origin.href;
 }
+
+/** 取数时模块名后面带版本号，如 okx@3。许可是给模块的，不分版本。 */
+export const owner = (module: string) => module.split("@")[0]!;

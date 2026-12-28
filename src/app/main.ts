@@ -3,6 +3,41 @@ import { rexDesk } from "../desk";
 const role = process.argv[2];
 const build = process.env.GW_BUILD || "dev";
 
+const args=process.argv.slice(3);
+const help=`用法
+  gw                打开开始页，按 S 进设置，Q 退出
+  gw backup [文件]  在线备份，默认写到当前目录
+  gw restore 文件   恢复到空的数据目录
+  gw block 编号     打开一块已有的图
+  gw mcp [--read]   供 AI 连接，--read 只读
+  gw kernel | desk | module   内部命令
+数据目录默认是 ~/.gateway，可用 GW_HOME 指定。`;
+if((role==="--help"||role==="-h")&&!args.length){
+  console.log(help);
+  process.exit(0);
+}
+if(role!==undefined && !(
+  (["kernel","desk"].includes(role)&&!args.length) ||
+  (role==="mcp"&&(!args.length||args.length===1&&args[0]==="--read")) ||
+  (role==="block"&&args.length===1&&/^[1-9]\d*$/.test(args[0]!)&&Number.isSafeInteger(Number(args[0]))) ||
+  (["backup","restore"].includes(role)&&(!args.length&&role==="backup"||args.length===1&&args[0]&&!args[0].startsWith("-")))
+)){
+  console.error("命令或参数不对，请按下面的用法重试。\n"+help);
+  process.exit(2);
+}
+if(role==="backup"||role==="restore"){
+  const {copyStore}=await import("../store");
+  const {gatewayHome}=await import("../door");
+  const {resolve}=await import("node:path");
+  try{
+    const file=resolve(args[0]??"gw-"+new Date().toISOString().replaceAll(":","-")+".db");
+    console.log(role==="backup"?"已备份到":"已恢复到",copyStore(gatewayHome(),file,role==="restore"));
+  }catch(e){
+    console.error(role==="backup"?"备份失败，请检查数据目录和目标写权限。":"恢复失败，请检查备份文件和空目录。",e instanceof Error?e.message:String(e));
+    process.exit(1);
+  }
+}
+
 if (role === "kernel") {
   const { kernel } = await import("./desk");
   await kernel(build);
@@ -15,9 +50,7 @@ if (role === "mcp") {
 }
 
 if (role === "block") {
-  const id = process.argv[3];
-  if (!id || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) || process.argv.length !== 4)
-    throw Error("请用 gw block 加块编号，例如 gw block 1");
+  const id=args[0]!;
   // 系统字体按需解析，避免首帧前遍历用户安装的全部字体。
   process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
   const { block } = await import("./block");
