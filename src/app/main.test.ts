@@ -78,3 +78,20 @@ test("十个新旧客人同时接入只升级一次，迟来的旧客人不能�
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("重复窗口服务和不存在的图只报一句，退出码为一",async()=>{
+  const home=mkdtempSync("/tmp/gw-cli-");
+  const {openKernel}=await import("../kernel");
+  const kernel=openKernel({home,build:"dev",approve:async()=>"no"});
+  const desk=await connect({as:"desk",build:"dev"},{home});
+  try{
+    for(const args of [["desk"],["block","999"]]){
+      const child=Bun.spawn([process.execPath,import.meta.dir+"/main.ts",...args],{
+        env:{GW_HOME:home},stdin:"pipe",stderr:"pipe",stdout:"ignore",timeout:2500
+      });
+      const message=await child.stderr.text();
+      expect(await child.exited).toBe(1);
+      expect(message.trim()).toMatch(args[0]==="desk"?/^已有界面连接.*$/:/^找不到块 999.*已有行情.*$/);
+    }
+  }finally{desk.close();await kernel.close();rmSync(home,{recursive:true,force:true})}
+});

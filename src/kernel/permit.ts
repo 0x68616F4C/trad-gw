@@ -31,7 +31,7 @@ function label(value: unknown, key: string) {
 export function proposals(store: Store, approve: Approver, signal: AbortSignal) {
   const expired = { ok: false, say: "内核已关闭，请重新申请批准" };
   let tail = Promise.resolve();
-  return async (who: string, p: Proposal) => {
+  return async (who: string, p: Proposal, denied = "用户没有同意，请停止提交") => {
     try {
       if (signal.aborted) return expired;
       nameOf(p.name);
@@ -56,7 +56,7 @@ export function proposals(store: Store, approve: Approver, signal: AbortSignal) 
         if (signal.aborted) return expired;
         if (reply === "no") {
           store.event(who, `拒绝 ${module} 访问 ${fresh.join("、")}`);
-          return { ok: false, say: "用户没有同意，请停止提交" };
+          return { ok: false, say: denied };
         }
         if (reply !== "yes") return { ok: false, say: "无法弹出批准窗口，请在本机重新申请" };
         for (const domain of fresh) store.permit(module, domain);

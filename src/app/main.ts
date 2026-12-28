@@ -26,14 +26,17 @@ if(role!==undefined && !(
   process.exit(2);
 }
 if(role==="backup"||role==="restore"){
-  const {copyStore}=await import("../store");
+  const {copyStore,CopyError}=await import("../store");
   const {gatewayHome}=await import("../door");
   const {resolve}=await import("node:path");
   try{
     const file=resolve(args[0]??"gw-"+new Date().toISOString().replaceAll(":","-")+".db");
     console.log(role==="backup"?"已备份到":"已恢复到",copyStore(gatewayHome(),file,role==="restore"));
   }catch(e){
-    console.error(role==="backup"?"备份失败，请检查数据目录和目标写权限。":"恢复失败，请检查备份文件和空目录。",e instanceof Error?e.message:String(e));
+    if(e instanceof CopyError)console.error(e.message);
+    else if(e instanceof Error && ("syscall" in e || "errno" in e || e.name==="SQLiteError"))
+      console.error(role==="backup"?"备份失败，请检查数据目录和目标写权限":"恢复失败，请检查备份文件和空目录");
+    else throw e;
     process.exit(1);
   }
 }
@@ -49,25 +52,32 @@ if (role === "mcp") {
   await mcp(process.argv.slice(3), build, rexDesk("").here(process.env) ?? undefined);
 }
 
-if (role === "block") {
-  const id=args[0]!;
-  // 系统字体按需解析，避免首帧前遍历用户安装的全部字体。
-  process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
-  const { block } = await import("./block");
-  const { openTerm } = await import("../term");
-  await block(id, build, await openTerm(), rexDesk("").here(process.env) ?? undefined);
-}
-if (role==="desk") await (await import("./desk")).desk(build);
+try {
+  if (role === "block") {
+    const id=args[0]!;
+    // 系统字体按需解析，避免首帧前遍历用户安装的全部字体。
+    process.env.DISABLE_SYSTEM_FONTS_LOAD = "1";
+    const { block } = await import("./block");
+    const { openTerm } = await import("../term");
+    await block(id, build, await openTerm(), rexDesk("").here(process.env) ?? undefined);
+  }
+  if (role==="desk") await (await import("./desk")).desk(build);
 
-if (!role) {
-  const {connect}=await import("../door");
-  const ui=rexDesk("");
-  const where=ui.here(process.env)??undefined;
-  const c=await connect({as:"start",build,where});
-  try {
-    const {openTerm}=await import("../term");
-    const {start}=await import("./start");
-    const term=await openTerm();
-    try {await start(c,term,{env:ui.env,recovery:ui.recovery})} finally {term.close()}
-  } finally {c.close()}
+  if (!role) {
+    const {connect}=await import("../door");
+    const ui=rexDesk("");
+    const where=ui.here(process.env)??undefined;
+    const c=await connect({as:"start",build,where});
+    try {
+      const {openTerm}=await import("../term");
+      const {start}=await import("./start");
+      const term=await openTerm();
+      try {await start(c,term,{env:ui.env,recovery:ui.recovery})} finally {term.close()}
+    } finally {c.close()}
+  }
+} catch(e) {
+  if(!(e instanceof Error)||!/^(找不到块 |已有界面连接|未连上内核|3 秒内未连上内核|输入已断开)/.test(e.message))throw e;
+  const {human}=await import("./page");
+  console.error(human(e));
+  process.exit(1);
 }

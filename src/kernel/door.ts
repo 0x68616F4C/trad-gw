@@ -126,7 +126,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         }
         case "rollback": modules.rollback(who,name(),number(x.n,"n"));break;
         case "stop": modules.stop(who,name());break;
-        case "start": modules.start(who,name());break;
+        case "start": await modules.start(who,name());break;
         case "settings": return {permits:store.grants(),kept:store.kept()};
         case "revoke": modules.revoke(who,name(),word(x.host,"host"));break;
         case "setting": {

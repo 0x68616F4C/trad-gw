@@ -9,6 +9,7 @@ import {openTerm} from "../term";
 import {connect} from "../door";
 import {openKernel} from "../kernel";
 import {fakeDesk} from "../desk";
+import {Page} from "./page";
 import {start} from "./start";
 
 async function terminal(){
@@ -141,17 +142,19 @@ test("管理页能停启、跳过坏版本回退、聚焦图和按会话清标�
   const {openStore}=await import("../store");
   const store=openStore(home+"/store.db");
   const params={period:"1h"},feed={module:"demo",output:"bars",params};
-  const manifest={name:"demo",title:"示例",about:"本机测试",goes:{http:[],socket:[]},
+  const manifest={name:"demo",title:"示例",about:"本机测试",goes:{http:["a.test/data","b.test/bars"],socket:["a.test","c.test"]},
     gives:{bars:{unit:"元",kind:"candle@1",params:{period:["1h"]},try:params}}};
   for(const ok of [true,false,true])store.saveVersion({
     manifest,code:"return {history(){return []}}",author:"test",checks:[{what:"测试",ok,say:""}],
   });
   store.activate("demo",3);
+  store.permit("demo","b.test");
   for(const session of ["first","second"])store.mark({session,feed,at:0,text:"均线"});
   store.block("1","blocks",{block:"1",menu:{block:"chart",title:"示例图",panes:[{layers:[{as:"candles",feed}]}]},
     owner:"test",where:"chart",here:true,version:1});
   store.close();
-  const kernel=openKernel({home,build:"dev",approve:async()=>"no"});
+  const asks:string[][]=[];
+  const kernel=openKernel({home,build:"dev",approve:async a=>{asks.push(a.hosts);return "yes"}});
   let front="";
   const desk=await connect({as:"desk",build:"dev"},{home,desk:{...fakeDesk(),watch:()=>()=>{},async front(id){front=id}}});
   const c=await connect({as:"start",build:"dev"},{home});
@@ -167,6 +170,7 @@ test("管理页能停启、跳过坏版本回退、聚焦图和按会话清标�
     await wait(()=>ui.text().includes("运行中"));
     click("停用");await wait(()=>ui.text().includes("启用"));
     click("启用");await wait(()=>ui.text().includes("运行中"));
+    expect(asks).toEqual([["a.test","c.test"]]);
     click("退回上一版");await wait(()=>ui.text().includes("第 1 版"));
     click("打开");await wait(()=>front==="chart");
     click("first");click("清除该会话");
@@ -276,7 +280,6 @@ test("模块报错最多占两行，能展开、收起，短错误不折叠",asy
 });
 
 test("展开超过一屏的报错可以翻到末尾",async()=>{
-  const {Page}=await import("./page");
   const ui=await terminal();
   try{
     const page=new Page(ui.term);
@@ -286,10 +289,12 @@ test("展开超过一屏的报错可以翻到末尾",async()=>{
       page.end("","方向键移动");
     }
     draw();page.press();draw();
+    expect(ui.lines[24]).toContain("下翻");
     expect(ui.text()).toContain("收起");
     expect(ui.text()).not.toContain("请检查字段名");
     for(let i=0;i<6&&!ui.text().includes("请检查字段名");i++){page.move(1);draw()}
     expect(ui.text()).toContain("请检查字段名");
+    expect(ui.lines[24]).not.toContain("下翻");
     page.press();draw();
     expect(ui.text()).toContain("收起");
     page.press();draw();
@@ -334,7 +339,6 @@ test("设置列出未启用的长期收集，收回前指出依赖这份行情�
 });
 
 test("窄屏隐藏设置入口时，点击标题不会打开设置",async()=>{
-  const {Page}=await import("./page");
   const ui=await terminal();
   try {
     const page=new Page(ui.term);

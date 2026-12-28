@@ -180,6 +180,10 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     await wait(()=>kernel.store.covers(funding).length>0);
     // 即使正好错过结算，首屏也要包含前一天。
     expect(kernel.store.covers(funding)[0]![0]).toBeLessThan(Date.now()-86400000);
+    let closed=false;
+    term.on("close",()=>{closed=true});
+    input.write("Q");
+    await wait(()=>closed);
   } finally {
     term.close();
     await running;

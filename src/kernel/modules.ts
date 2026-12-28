@@ -168,9 +168,26 @@ export function openModules({ store, net, approve, now }: Options) {
       (active ? store.manifest(name, active) : undefined);
     compatible(store.published(name), current, manifest, hub.list(), key => source(key)?.version.manifest);
   }
-  function start(who: string, name: string) {
+  const propose = proposals(store, approve, closing.signal);
+  async function start(who: string, name: string) {
     const n = store.active(name);
-    ready(name, n ? store.manifest(name, n) : undefined);
+    const manifest = n && store.manifest(name, n);
+    if (!manifest) throw Error("请先提交并通过模块检查");
+    if (manifest.goes && stopped.has(name)) {
+      const { http, socket } = manifest.goes;
+      const hosts = new Set([...http.map(rule => rule.split("/")[0]!), ...socket]);
+      for (const { host } of store.permits(name)) hosts.delete(host);
+      const missing = [...hosts];
+      // 原先分批批准的模块可能超过系统窗口一次能列出的五个网站。
+      while (missing.length) {
+        const { ok, say } = await propose(who, {
+          name, title: manifest.title, hosts: missing.splice(0, 5), why: "重新启用行情模块",
+        }, "未批准网站许可");
+        if (!ok) throw Error(say + "，模块保持停用");
+        if (store.active(name) !== n) throw Error("模块版本已更换，请刷新后重试");
+      }
+    }
+    ready(name, manifest);
     if (stopped.has(name)) change(who, name, true);
   }
   function stop(who: string, name: string) {
@@ -291,5 +308,5 @@ export function openModules({ store, net, approve, now }: Options) {
     for (const s of sources.keys()) retire(s);
     await Promise.allSettled(tasks);
   }
-  return { propose: proposals(store, approve, closing.signal), submit, draft, list, revoke, rollback, stop, start, source, hub, close };
+  return { propose, submit, draft, list, revoke, rollback, stop, start, source, hub, close };
 }

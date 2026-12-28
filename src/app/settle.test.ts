@@ -25,7 +25,8 @@ test("命令写错给用法，在线备份可单独恢复，拒绝覆盖和损�
     store.add(feed,1,[{at:0,known:1,v:{close:2}}]);
     store.keep(feed,true);
     expect(cli(dir,"backup","copy.db").text).toContain("copy.db");
-    expect(cli(dir,"backup","copy.db").ok).toBeFalse();
+    expect(cli(dir,"backup","copy.db")).toMatchObject({ok:false,text:expect.stringMatching(/^备份文件已存在/)});
+    expect(cli(target,"restore","missing")).toEqual({ok:false,text:"找不到这个备份文件，请核对路径后重试\n"});
     expect(cli(dir,"backup").ok).toBeTrue();
     expect(readdirSync(dir).filter(n=>/^gw-.*\.db$/.test(n))).toHaveLength(1);
     writeFileSync(dir+"/bad","bad");

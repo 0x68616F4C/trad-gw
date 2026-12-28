@@ -4,6 +4,7 @@ import { units } from "../kinds";
 import { checkMenu, type Menu } from "../menu";
 import type { Term } from "../term";
 import { Series } from "./series";
+import { human } from "./page";
 import { View } from "./view";
 import { geometry, screen } from "./screen";
 
@@ -35,7 +36,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   }
   function fail(e:unknown) {
     if (closed) return;
-    message=String(e instanceof Error?e.message:e).slice(0,90);
+    message=human(e).slice(0,90);
     if (hidden) return;
     term.status("blocked",message);
     if (menu) schedule();
@@ -216,7 +217,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     done.resolve();
   });
   term.on("key",key=>{
-    if (key==="q") {
+    if (key==="q" || key==="Q") {
       if (busy) { closed=true; return; }
       return term.close();
     }
@@ -226,7 +227,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       if (closed) return;
       if (!menu) return fail(e);
       message="";
-      notice(e instanceof Error?e.message:String(e));
+      notice(human(e));
       schedule();
     });
     if (key===" ") {view.space=true;return;}

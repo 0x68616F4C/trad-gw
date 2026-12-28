@@ -7,12 +7,13 @@ import { openFake } from "../../test/fake";
 import { openStore } from "../store";
 import { openNet } from "../net";
 import { bars, code, end, m, manifest, until } from "./hub.fixture";
+import type { Approver } from "./modules";
 import { openKernel } from "./main";
 
 const clean: (() => Promise<void>)[] = [];
 afterEach(async () => { while (clean.length) await clean.pop()!(); });
 
-function setup() {
+function setup(approve: Approver = async () => "no") {
   const home = mkdtempSync("/tmp/gw-door-");
   let time = end;
   const now = () => time;
@@ -25,7 +26,7 @@ function setup() {
   seed.activate("fake", 1);
   seed.permit("fake","market.test");
   seed.close();
-  const kernel = openKernel({ home, build:"test", now, net, approve: async () => "no" });
+  const kernel = openKernel({ home, build:"test", now, net, approve });
   const { store } = kernel;
   const clients: Client[] = [];
   const desk = fakeDesk();
@@ -480,7 +481,8 @@ test("强杀一块，另外七块继续收，界面重连后按原编号和菜�
 });
 
 test("只有开始页能改颜色、列许可和收回，已连上的行情也要断",async()=>{
-  const {guest,fake,store,messages}=setup();
+  const asks:string[][]=[];
+  const {guest,fake,store,messages}=setup(async a=>{asks.push(a.hosts);return asks.length===1?"no":asks.length===2?"cannot":"yes"});
   store.permit("other","market.test");
   const start=await guest("start"),block=await guest("block");
   const revoke={do:"revoke",name:"fake",host:"market.test"} as const;
@@ -498,7 +500,16 @@ test("只有开始页能改颜色、列许可和收回，已连上的行情也�
   await until(()=>fake.connected===0);
   expect(store.permits("other")).toHaveLength(1);
   expect(store.permits("fake")).toHaveLength(0);
-  await expect(start.call({do:"start",name:"fake"})).rejects.toThrow(/许可/);
+  const enable={do:"start",name:"fake"} as const;
+  await expect((await guest("agent")).call(enable)).rejects.toThrow(/无权/);
+  await expect(start.call(enable)).rejects.toThrow(/未批准.*停用/);
+  await expect(start.call(enable)).rejects.toThrow(/无法弹出.*停用/);
+  expect(store.permits("fake")).toHaveLength(0);
+  expect((await start.call({do:"find"})).modules[0]?.live).toBeFalse();
+  await start.call(enable);
+  expect((await start.call({do:"find"})).modules[0]?.live).toBeTrue();
+  await start.call(enable);
+  expect(asks).toEqual([["market.test"],["market.test"],["market.test"]]);
 });
 
 test("后台继续收，断开接法恢复可见，重连及内核重启重报后台",async()=>{

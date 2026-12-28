@@ -3,7 +3,7 @@ import {gatewayArgv,gatewayHome,type Client,type Found} from "../door";
 import type {Term} from "../term";
 import type {Recovery} from "../desk";
 import {settings} from "./settings";
-import {Editor,Page} from "./page";
+import {Editor,Page,human} from "./page";
 import okx from "./starters/okx.json";
 import binance from "./starters/binance.json";
 import hyper from "./starters/hyperliquid.json";
@@ -17,7 +17,7 @@ function problem(detail:string){
     /known|\bat\b|时间/.test(detail)?"行情时间不对，请让 AI 修正模块":
     /read|解码|解析/.test(detail)?"模块没读懂行情，请让 AI 修正读法":
     /缺少|字段/.test(detail)?"行情字段不对，请让 AI 修正模块":"模块检查出错，请让 AI 查看并修复";
-  return reason+"。详情："+detail;
+  return reason+"。详情："+human(detail);
 }
 const choices=[okx,binance,hyper];
 const agents:AI[]=["codex","claude"];
@@ -69,7 +69,7 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
     message="";
   }
   function fail(e:unknown){
-    message=(e instanceof Error?e.message:String(e)).replace(/^(Error: )+/,"");
+    message=human(e);
     t.status("blocked",message.slice(0,120));
     draw();
   }
@@ -218,7 +218,7 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
     for(const {feed,state,who,always} of found.feeds){
       page.note([feed.module,feed.output,...Object.values(feed.params),states[state.is]].join("  "));
       page.note([always?"一直收":"",...who].filter(Boolean).join("、")||"无人使用",page.muted);
-      if(state.why)page.warning(JSON.stringify(feed),state.is==="error"?problem(state.why):state.why);
+      if(state.why)page.warning(JSON.stringify(feed),state.is==="error"?problem(state.why):human(state.why));
     }
     if(!found.sessions.length)return;
     page.line();page.note("清除标记  ·  选择或输入会话编号",page.accent,true);

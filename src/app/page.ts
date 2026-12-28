@@ -6,6 +6,12 @@ const width=Bun.stringWidth;
 const segments=new Intl.Segmenter("zh",{granularity:"grapheme"});
 const split=(s:string)=>Array.from(segments.segment(s),x=>x.segment);
 
+export function human(e:unknown){
+  return (e instanceof Error?e.message:String(e)).replace(/^(Error: )+/,"")
+    .replace(/用 (find 或 draft|find|draft) /g,"在「已有行情」里")
+    .replace("请先用 propose 申请","请先在「已有行情」启用模块，申请");
+}
+
 export class Editor {
   chars:string[]=[];
   pos=0;
@@ -201,6 +207,11 @@ export class Page {
     this.focus=Math.min(this.focus,Math.max(0,this.hits.length-1));
     const at=Math.min(this.rows.length-1,this.cursor||(this.reading??this.hits[this.focus]?.row??0));
     this.scroll=Math.max(0,Math.min(this.rows.length-available,at,Math.max(this.scroll,at-available+1)));
+    if(this.scroll+available<this.rows.length){
+      const last=bottom.at(-1)!.at(-1)!;
+      const text=last.s+"   ↓ 下翻";
+      last.s=width(text)<=this.cols?text:"↓ 下翻";
+    }
     for(let i=0;i<rows;i++){
       const line=(i>=available?bottom[i-available]:this.rows[i+this.scroll])??[];
       const key=JSON.stringify(line);
