@@ -90,3 +90,12 @@ test("交叉盘价差显示负百分比",()=>{
   const labels=read(book,{...scene,items:[{at:1,known:1,v:{ask:[[99,1]],bid:[[101,1]]}}]}).labels;
   expect(labels).toContain("-2.00%");
 });
+
+test("矮盘口减少档数，数字行高不小于字体",()=>{
+  const ask=Array.from({length:8},(_,i)=>[101+i,1]);
+  const bid=ask.map((_,i)=>[100-i,2]);
+  const {rows}=read(book,{...scene,h:420,items:[{at:1,known:1,v:{ask,bid}}]});
+  const ys=[...new Set(rows.filter(r=>r.y>76).map(r=>r.y))].sort((a,b)=>a-b);
+  expect(ys.length).toBeGreaterThanOrEqual(5);
+  for(let i=1;i<ys.length;i++)expect(ys[i]!-ys[i-1]!).toBeGreaterThanOrEqual(13);
+});

@@ -78,7 +78,7 @@ export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,
       await term.picture(pixels!,w,h,{row:1,col:1,cols,rows,frame,changes});
       tracker=active;
     }
-    const tiny=w/ratio<250 || h/ratio<(menu.block==="chart"?75+75*menu.panes.length:menu.block==="book"?300:140);
+    const tiny=w/ratio<250 || h/ratio<(menu.block==="chart"?75+66*menu.panes.length:menu.block==="book"?166:140);
     view.layout=undefined;
     if (tiny) {
       ctx.fillStyle=theme.paper;

@@ -17,7 +17,7 @@ export function book(g:Context,s:List) {
   try {
     const v=s.items.at(-1)?.v;
     const ask=(v?.ask??[]) as Level[],bid=(v?.bid??[]) as Level[];
-    const count=Math.max(5,Math.floor((h-132)/50));
+    const count=h<300?Math.max(1,Math.floor((h-132)/34)):Math.max(5,Math.floor((h-132)/50));
     const step=(h-132)/(2*count);
     const page=range(s,Math.max(ask.length,bid.length),count);
     const offers=levels(ask,page.offset,count),bids=levels(bid,page.offset,count);

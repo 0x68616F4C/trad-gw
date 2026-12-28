@@ -60,7 +60,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     }
     if (hidden || closed || pending || busy || !menu) return;
     // 列表只排一次刷新，到点读取最新状态，停推也能画出最后一份。
-    const interval=menu.block==="chart"?(urgent?32:164):200;
+    const interval=menu.block==="chart"?(urgent?32:125):200;
     const delay=Math.max(1,Math.ceil(lastFrame+interval-performance.now()));
     pending=setTimeout(async()=>{
       pending=undefined;

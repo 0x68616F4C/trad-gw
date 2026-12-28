@@ -73,3 +73,13 @@ test("跨闰年按本地年初、月初和日界线标时间",()=>{
   const day=+new Date(2024,2,8);
   expect(times(day,+new Date(2024,2,14),700).map(r=>new Date(r.t).getHours())).toEqual(Array(6).fill(0));
 });
+
+test("窄屏对比保留两条线的名字",()=>{
+  const ctx=createCanvas(560,840).getContext("2d"),labels:string[]=[];
+  ctx.fillText=t=>{labels.push(t)};
+  const layers=["MA 10","MA 20"].map(name=>({...layer,name,as:"line" as const,
+    items:items.map(x=>({...x,v:{value:48234.5}}))}));
+  draw(ctx,{...scene,w:560,h:840,ratio:2,panes:[{layers}]});
+  expect(labels).toContain("MA 10");
+  expect(labels).toContain("MA 20");
+});

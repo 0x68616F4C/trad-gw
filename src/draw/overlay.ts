@@ -48,6 +48,7 @@ export function legend(
   g.textAlign = "left";
   let x = p.x;
   const y = p.y + 15;
+  const namesOnly = series.length > 1 && p.w < 130 * series.length && series.every(d => d.l.as === "line");
   function put(t: string, color: string, gap = 8) {
     const w = g.measureText(t).width;
     if (x + w <= p.x + p.w) {
@@ -74,13 +75,14 @@ export function legend(
       }
     } else {
       if (l.as === "line" || l.as === "band") {
-        if (x + 16 > p.x + p.w) break;
+        if (x + 20 + g.measureText(l.name).width > p.x + p.w) break;
         g.fillStyle = color;
         g.fillRect(x, y - 1, 14, 2);
         x += 20;
       }
       if (measure) put(measure, c.muted);
       if (!measure || (l.name !== "成交量" && l.name !== "成交额")) put(l.name, c.muted);
+      if (namesOnly) continue;
       if (!r) put("—", c.muted);
       else for (const v of brush.read(r, fmt)) put(v, l.as === "line" || l.as === "band" ? color : c.ink);
       x += 12;

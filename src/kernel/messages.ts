@@ -50,10 +50,11 @@ export function messages(
     if (!batch || batch.epoch !== epoch) {
       batch = { line, epoch, texts: [], times: [], bytes: 0 };
       batches.set(line, batch);
+      // 合并同一连接的密集推送，减少沙箱往返。每条仍用各自的收包时间。
       const group = batch;
       setTimeout(() => {
         if (batches.get(line) === group) void read(group);
-      }, 3);
+      }, 24);
     }
     batch.texts.push(message);
     batch.times.push(now());

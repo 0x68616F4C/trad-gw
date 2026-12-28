@@ -24,6 +24,7 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
   const dir=import.meta.dir+"/../../test/fake/";
   const feed={module:"fake",output:"candles",params:{symbol:"A",period:"1m"}};
   const manifest:Manifest=await Bun.file(dir+"manifest.json").json();
+  manifest.gives.funding={kind:"funding@1",unit:"小数",params:{symbol:"text"}};
   for (const [name,out] of Object.entries(manifest.gives))
     out.try=name==="candles"?feed.params:{symbol:"A"};
   const store=openStore(home+"/store.db");
@@ -114,6 +115,12 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     fake.tick();
     await wait(()=>frames.length>book);
     expect(overlap).toBe(false);
+    const funding={module:"fake",output:"funding",params:{symbol:"A"}};
+    await start.call({do:"show",block:shown.block,menu:{block:"chart",title:"资金费率",
+      panes:[{layers:[{as:"bars",feed:funding}]}]}});
+    await wait(()=>kernel.store.covers(funding).length>0);
+    // 即使正好错过结算，首屏也要包含前一天。
+    expect(kernel.store.covers(funding)[0]![0]).toBeLessThan(Date.now()-86400000);
   } finally {
     term.close();
     await running;
