@@ -1,0 +1,213 @@
+import { feedKey, type Feed, type Output } from "../base";
+import { connect, gatewayArgv, gatewayHome, type Client, type Push } from "../door";
+import { checkMenu, type Menu } from "../menu";
+import type { Term } from "../term";
+import { Series } from "./series";
+import { View } from "./view";
+import { geometry, screen } from "./screen";
+
+export async function block(id:string,build:string,term:Term,where?:string,home?:string) {
+  const exec=gatewayArgv();
+  if (home || process.env.GW_HOME) exec.unshift("/usr/bin/env","GW_HOME="+gatewayHome(home));
+  const view=new View();
+  const paint=screen(term,view);
+  const data=new Map<string,Series>();
+  const done=Promise.withResolvers<void>();
+  let menu:Menu|undefined, client:Client|undefined;
+  let serial=0, revision=0, message="", hidden=false, closed=false;
+  let selection:Promise<boolean>|undefined;
+  let placeholder:Timer|undefined;
+  let busy=false, dirty=false, pending:Timer|undefined, lastFrame=-Infinity, urgent=false;
+  let size=geometry(term), dark=term.look().dark;
+  function fail(e:unknown) {
+    if (closed) return;
+    message=String(e instanceof Error?e.message:e).slice(0,90);
+    term.status("blocked",message);
+    if (menu) schedule();
+    else term.text(1,[{s:message}]);
+  }
+  function reset() {
+    const first=data.values().next().value;
+    if (!first) return;
+    selection=undefined;
+    view.reset(first.period,first.weekly,size.w/size.ratio,Date.now());
+  }
+  function earlier() {
+    if (!client?.connected || message) return;
+    for (const s of data.values()) {
+      if (s.out.past===false || view.range.from>=s.from) continue;
+      const from=Math.max(0,Math.floor(view.range.from-(view.range.to-view.range.from)*0.2));
+      if (Date.now()-from > 512*(s.period ?? 1000)) {
+        const loading=s.history(view.range,(from,to)=>client!.call({do:"query",feed:s.feed,from,to}));
+        void loading?.then(()=>{if (data.get(feedKey(s.feed))===s) schedule();},fail);
+        continue;
+      }
+      const old=s.from;
+      s.from=from;
+      void client!.call({do:"more",sub:s.sub,from}).catch(e=>{s.from=old;fail(e);});
+    }
+  }
+  function schedule(immediate=true) {
+    dirty=true;
+    if (immediate && !urgent) {
+      urgent=true;
+      clearTimeout(pending);
+      pending=undefined;
+    }
+    if (hidden || closed || pending || busy || !menu) return;
+    // 同一根未收盘的多次推送只送最新一帧，输入和断线提示优先。
+    const delay=Math.max(1,lastFrame+(urgent?32:164)-performance.now());
+    pending=setTimeout(async()=>{
+      pending=undefined;
+      if (hidden || closed || !menu) return;
+      clearTimeout(placeholder);
+      busy=true;
+      dirty=urgent=false;
+      lastFrame=performance.now();
+      try {
+        earlier();
+        await paint(menu,data,client?.connected?message:"内核断开");
+      } catch(e) {
+        term.status("blocked",String(e).slice(0,100));
+      } finally {
+        busy=false;
+        if (closed) term.close();
+        else if (dirty) schedule(urgent);
+      }
+    },delay);
+  }
+
+  async function setup(raw:Menu) {
+    const token=++revision;
+    const found=await client!.call({do:"find"});
+    if (token!==revision || closed) return;
+    function output(f:Feed):Output {
+      const out=found.modules.find(m=>m.name===f.module)?.manifest?.gives[f.output];
+      if (!out) throw Error("请检查模块 "+f.module+" 是否已启用");
+      return out;
+    }
+    const next=checkMenu(raw,f=>{const o=output(f);return {kind:o.kind,unit:o.unit??""};});
+    const same=JSON.stringify(menu)===JSON.stringify(next);
+    message="";
+    if (!same) {
+      for (const s of data.values()) void client!.call({do:"drop",sub:s.sub}).catch(fail);
+      data.clear();
+      menu=next;
+      term.title(next.title);
+      const feeds=next.block==="chart"?next.panes.flatMap(p=>p.layers.map(l=>l.feed)):[next.feed];
+      for (const f of feeds) if (!data.has(feedKey(f))) data.set(feedKey(f),new Series(f,output(f),++serial));
+      reset();
+    }
+    for (const s of data.values()) {
+      if (!same) s.from=Math.max(0,Math.floor(view.range.from));
+      void client!.call({do:"use",sub:s.sub,feed:s.feed,from:s.from}).catch(fail);
+    }
+    // 已有历史通常紧随菜单，避免在旧图前闪出一张空图。
+    clearTimeout(placeholder);
+    placeholder=setTimeout(schedule,100);
+  }
+
+  function receive(x:Push) {
+    if (closed) return;
+    try {
+      if (x.do==="seen") {
+        hidden=!x.here;
+        if (!hidden && dirty) schedule();
+      } else if (x.do==="menu") void setup(x.menu).catch(fail);
+      else if (x.do==="marks") {
+        const s=data.get(feedKey(x.feed));
+        if (!s || JSON.stringify(s.marks)===JSON.stringify(x.items)) return;
+        if (!Array.isArray(x.items) || x.items.some(m=>!Number.isSafeInteger(m.at)||typeof m.text!=="string"))
+          throw Error("请核对标记文字和时间");
+        s.marks=x.items;
+        schedule();
+      } else if ("sub" in x) {
+        const s=[...data.values()].find(v=>v.sub===x.sub);
+        if (!s) return;
+        if (x.do==="state") {
+          if (x.state.is===s.state.is && x.state.why===s.state.why) return;
+          s.state=x.state;
+          term.status(x.state.is==="live"?"idle":x.state.is==="filling"?"working":"blocked",x.state.why?.slice(0,120));
+        } else {
+          if (!s.add(x.items,x.do==="past"?x.covers:undefined)) return;
+          const latest=s.items.at(-1);
+          if (latest && s===data.values().next().value) view.advance(latest.at);
+          if (x.do==="now" && x.items.every(item=>item.at>=view.range.to)) return;
+        }
+        schedule(x.do!=="now");
+      }
+    } catch(e) {fail(e);}
+  }
+
+  let asking=false;
+  async function ask() {
+    if (!view.pick || !client || menu?.block!=="chart" || asking) return;
+    const [from,to]=view.pick;
+    const feed=menu.panes[view.pane]!.layers[0]!.feed;
+    asking=true;
+    try {
+      if (selection && !await selection) return;
+      if (!selection) await client.call({do:"pick",feed,from,to});
+      const ai=await client.call({do:"setting",key:"ai"});
+      if (ai!=="codex" && ai!=="claude") throw Error("请先在开始页选择 AI");
+      const {launch}=await import("../agent");
+      const prompt="请分析块 "+id+" 里选中的这段行情，先用 query 核对数据和缺口。"+JSON.stringify({feed,from,to});
+      await client.call({do:"open",argv:launch(ai,prompt,{exec}),label:"分析选区",beside:where});
+    } finally {asking=false;}
+  }
+
+  term.on("close",()=>{
+    closed=true;
+    clearTimeout(placeholder);
+    clearTimeout(pending);
+    client?.close();
+    done.resolve();
+  });
+  term.on("key",key=>{
+    if (key==="q") {
+      if (busy) { closed=true; return; }
+      return term.close();
+    }
+    if (key===" ") {view.space=true;return;}
+    if (key==="\r" || key==="\n") return void ask().catch(fail);
+    if (key==="0") reset();
+    else if (key==="\x1b") view.cancel();
+    else return;
+    message="";
+    schedule();
+  });
+  term.on("mouse",m=>{
+    if (menu?.block!=="chart" || !client) return;
+    const before=view.pick;
+    if (view.mouse({...m,x:m.x*size.scale,y:m.y*size.scale})) schedule();
+    if (m.kind==="up" && view.pick && view.pick!==before) {
+      const [from,to]=view.pick;
+      const feed=menu.panes[view.pane]!.layers[0]!.feed;
+      selection=client.call({do:"pick",feed,from,to}).catch(e=>{fail(e);return false;});
+    }
+  });
+  term.on("resize",()=>{
+    const next=geometry(term);
+    if (JSON.stringify(next)===JSON.stringify(size)) return;
+    size=next;
+    view.cursor=undefined;
+    schedule();
+  });
+  term.on("look",()=>{
+    if (dark===term.look().dark) return;
+    dark=!dark;
+    schedule();
+  });
+  try {
+    term.resume([...exec,"block",id]);
+    // welcome 和 menu 可能在同一次读取里到达。
+    const queue:Push[]=[];
+    client=await connect({as:"block",block:id,build,where},{home,on:x=>client?receive(x):queue.push(x)});
+    if (closed) return;
+    for (const x of queue) receive(x);
+    await done.promise;
+  } finally {
+    client?.close();
+    term.close();
+  }
+}

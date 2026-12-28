@@ -1,0 +1,94 @@
+import type { Span } from "../base";
+import type { Layout, Scene } from "../draw";
+
+type Mouse = {kind:"down"|"move"|"up"|"wheel"; x:number; y:number; dx?:number; dy?:number; button:number};
+
+export class View {
+  layout?: Layout;
+  cursor?: Scene["cursor"];
+  pick?: Span;
+  pane=0;
+  space=false;
+  private drag?: {x:number; from:number; pan:boolean};
+  private end=0;
+  private length=0;
+  private latest=true;
+  private step=1000;
+  private offset=0;
+  private live=0;
+
+  get range() { return {from:this.end-this.length, to:this.end}; }
+
+  reset(period:number|null,weekly:boolean,width:number,now:number) {
+    this.step=period ?? 1000;
+    this.offset=weekly ? 4*86400000 : 0;
+    this.length=this.step*Math.max(24,Math.round((width-130)/8));
+    this.latest=true;
+    this.live=this.end=0;
+    this.advance(now);
+    this.cancel();
+    this.cursor=undefined;
+  }
+
+  advance(now:number) {
+    const next=Math.max(this.live,this.align(now)+this.step);
+    if (this.latest) this.end+=next-this.live;
+    this.live=next;
+  }
+
+  private align(t:number) {
+    return Math.floor((t-this.offset)/this.step)*this.step+this.offset;
+  }
+
+  cancel() {
+    this.drag=undefined;
+    this.pick=undefined;
+    this.space=false;
+  }
+
+  private move(to:number) {
+    this.end=Math.max(this.length,Math.min(to,Math.max(this.end,this.live)));
+    this.latest=this.end===this.live;
+  }
+
+  mouse(m:Mouse) {
+    const l=this.layout;
+    if (!l) return false;
+    const {x,y}=m;
+    const pane=l.paneAt(y);
+    const inside=pane!==null && x>=l.plot.x && x<l.plot.x+l.plot.w;
+    const cursor=inside ? {x,y} : undefined;
+    const moved=this.cursor?.x!==cursor?.x || this.cursor?.y!==cursor?.y;
+    this.cursor=cursor;
+    const frac=Math.min(1,Math.max(0,(x-l.plot.x)/l.plot.w));
+    const time=this.range.from+frac*this.length;
+    if (m.kind==="wheel") {
+      if (m.dx) this.move(this.end+m.dx*this.length*0.08);
+      else {
+        this.length=Math.max(6*this.step,Math.min(3000*this.step,this.length*1.12**(m.dy??0)));
+        // 最新一根在右边缘时，缩小仍要让光标下的时间不动。
+        this.end=Math.max(this.length,Math.min(this.live+this.length-this.step,time+(1-frac)*this.length));
+        this.latest=this.end>=this.live;
+      }
+      return true;
+    }
+    if (m.kind==="down" && inside && m.button===0) {
+      if (!this.space && time>=this.live) return moved;
+      this.drag={x,from:time,pan:this.space};
+      if (!this.space) this.pane=pane;
+      this.space=false;
+    }
+    if (this.drag && (m.kind==="move" || m.kind==="up")) {
+      const d=this.drag;
+      if (d.pan) {
+        this.move(this.end+(d.x-x)*this.length/l.plot.w);
+        d.x=x;
+      } else {
+        this.pick=[this.align(Math.min(d.from,time)),Math.min(this.live,this.align(Math.max(d.from,time))+this.step)];
+      }
+      if (m.kind==="up") this.drag=undefined;
+      return true;
+    }
+    return moved;
+  }
+}

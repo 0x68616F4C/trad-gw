@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { PassThrough } from "node:stream";
+import { openFake } from "../../test/fake";
+import type { Manifest } from "../base";
+import { fakeDesk } from "../desk";
+import { connect, type Client, type Open } from "../door";
+import { openKernel } from "../kernel";
+import { openNet } from "../net";
+import { openStore } from "../store";
+import { openTerm } from "../term";
+import { block } from "./block";
+
+async function wait(ok:()=>boolean) {
+  for (let i=0;i<400;i++) {
+    if (ok()) return;
+    await Bun.sleep(5);
+  }
+  throw Error("请检查图块是否收到了推送和终端输入");
+}
+
+test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区提问",async()=>{
+  const home=mkdtempSync("/tmp/gw-chart-");
+  const dir=import.meta.dir+"/../../test/fake/";
+  const feed={module:"fake",output:"candles",params:{symbol:"A",period:"1m"}};
+  const manifest:Manifest=await Bun.file(dir+"manifest.json").json();
+  for (const [name,out] of Object.entries(manifest.gives))
+    out.try=name==="candles"?feed.params:{symbol:"A"};
+  const store=openStore(home+"/store.db");
+  store.saveVersion({manifest,code:await Bun.file(dir+"module.js").text(),author:"test",checks:[]});
+  store.activate("fake",1);
+  store.permit("fake","market.test");
+  store.close();
+  const fake=openFake({every:0});
+  const kernel=openKernel({build:"test",home,net:openNet({dial:()=>fake.origin}),approve:async()=>"no"});
+  const opens:Open[]=[];
+  const clients:Client[]=[];
+  const input=new PassThrough(), output=new PassThrough();
+  output.resume();
+  const ready=openTerm({input,output,env:{SSH_TTY:"test"}});
+  input.write("\x1b[?1016;1$y\x1b[?1;2c");
+  const term=await ready;
+  const frames:number[]=[];
+  const states:string[]=[];
+  let busy=false, overlap=false;
+  term.status=s=>states.push(s);
+  term.picture=async (bytes,w,h)=>{
+    if (busy) overlap=true;
+    busy=true;
+    expect(bytes.length).toBe(w*h*4);
+    frames.push(bytes[0]!);
+    await Bun.sleep(12);
+    busy=false;
+  };
+  let running:Promise<void>|undefined;
+  try {
+    const desk=await connect({build:"test",as:"desk"},{home,desk:{
+      ...fakeDesk(),async open(o){opens.push(o);return "pane";}
+    }});
+    clients.push(desk);
+    const start=await connect({build:"test",as:"start"},{home});
+    clients.push(start);
+    await start.call({do:"setting",key:"ai",value:"codex"});
+    const panes=["candles","volume"].map(as=>({layers:[{as,feed}]}));
+    const shown=await start.call({do:"show",menu:{block:"chart",title:"模拟",panes}});
+    running=block(shown.block,"test",term,"pane",home);
+    await wait(()=>states.includes("idle") && frames.length>0);
+    expect((await start.call({do:"find"})).feeds[0]!.who).toEqual(["pane"]);
+    fake.half();
+    fake.disconnect();
+    await wait(()=>states.includes("blocked"));
+    await wait(()=>states.at(-1)==="idle");
+    await desk.call({do:"seen",where:"pane",here:false});
+    await Bun.sleep(60);
+    const hidden=frames.length;
+    input.write("\x1b[?997;2n\x1b[4;700;1050t");
+    fake.tick();
+    await Bun.sleep(200);
+    expect(frames.length).toBe(hidden);
+    await desk.call({do:"seen",where:"pane",here:true});
+    await wait(()=>frames.at(-1)===255);
+    await Bun.sleep(210);
+    const still=frames.length;
+    await Bun.sleep(210);
+    expect(frames.length).toBe(still);
+    const count=fake.requests.length;
+    input.write("\x1b[<65;240;200M".repeat(30)+"\x1b[<66;240;200M".repeat(18));
+    await wait(()=>fake.requests.length>count);
+    await wait(()=>states.at(-1)==="idle");
+    input.write("0\x1b[<0;100;250M\x1b[<32;380;250M\x1b[<0;380;250m\r");
+    await wait(()=>opens.length===2);
+    const pick=(await start.call({do:"find"})).pick!;
+    expect(pick.feed).toEqual(feed);
+    expect(pick.span[0]).toBeLessThan(pick.span[1]);
+    expect(opens[1]!.argv[0]).toBe("codex");
+    expect(opens[1]!.argv.at(-1)).toContain(String(pick.span[0]));
+    expect(opens[1]!.beside).toBe("pane");
+    expect(opens[1]!.argv.join(" ")).toContain(home);
+    const before=frames.length;
+    await start.call({do:"show",block:shown.block,menu:{block:"book",title:"盘口",
+      feed:{module:"fake",output:"book",params:{symbol:"A"}}}});
+    await wait(()=>frames.length>before && fake.symbols.some(symbol=>symbol==="A"));
+    await Bun.sleep(180);
+    const book=frames.length;
+    fake.tick();
+    await wait(()=>frames.length>book);
+    expect(overlap).toBe(false);
+  } finally {
+    term.close();
+    await running;
+    for (const c of clients) c.close();
+    await kernel.close();
+    await fake.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+},9000);

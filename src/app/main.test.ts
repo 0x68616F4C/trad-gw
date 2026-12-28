@@ -1,0 +1,55 @@
+import { expect,test } from "bun:test";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { connect, type Client } from "../door";
+
+test("十起一活、强杀后重起、换版后老客人也接回来，终止不到一秒",async()=>{
+  const home=mkdtempSync("/tmp/gw-main-");
+  const argv=[process.execPath,import.meta.dir+"/main.ts"];
+  const jobs=Array.from({length:10},()=>Bun.spawn([...argv,"kernel"],{
+    env:{...process.env,GW_HOME:home,GW_BUILD:"a"},stderr:"inherit",
+  }));
+  const clients: Client[]=[];
+  const pid=()=>Number(readFileSync(home+"/kernel.pid","utf8"));
+  async function wait(f:()=>boolean) {
+    for (let i=0;i<250;i++) {
+      if (f()) return;
+      await Bun.sleep(8);
+    }
+    throw Error("内核没按时切换");
+  }
+  try {
+    await wait(()=>jobs.filter(p=>p.exitCode===0).length===9 && existsSync(home+"/gw.sock"));
+    const first=jobs.find(p=>p.exitCode===null)!;
+    expect(pid()).toBe(first.pid);
+    const old=await connect({as:"start",build:"a"},{home,argv});
+    clients.push(old);
+    await old.call({do:"setting",key:"theme",value:"dark"});
+    first.kill("SIGKILL");
+    await first.exited;
+    await wait(()=>old.connected && pid()!==first.pid);
+    expect(await old.call({do:"setting",key:"theme"})).toBe("dark");
+    const second=pid();
+    const next=await connect({as:"agent",build:"b"},{home,argv});
+    clients.push(next);
+    expect(pid()).not.toBe(second);
+    await wait(()=>old.connected && old.build==="b");
+    expect(await old.call({do:"find"})).toHaveProperty("blocks");
+    const last=pid();
+    for (const c of clients) c.close();
+    const t=performance.now();
+    process.kill(last,"SIGTERM");
+    await wait(()=>!existsSync(home+"/kernel.pid"));
+    console.log("SIGTERM 收尾毫秒",performance.now()-t);
+    expect(performance.now()-t).toBeLessThan(1000);
+  } finally {
+    for(const c of clients)c.close();
+    for(const j of jobs) if(j.exitCode===null && !j.signalCode) j.kill();
+    await Promise.all(jobs.map(p=>p.exited));
+    if(existsSync(home+"/kernel.pid")) {
+      const n=pid();
+      if(n>1) try {process.kill(n,"SIGTERM")} catch {}
+      await Bun.sleep(100);
+    }
+    rmSync(home,{recursive:true,force:true});
+  }
+},9000);
