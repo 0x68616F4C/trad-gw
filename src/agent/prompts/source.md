@@ -1,4 +1,4 @@
-用 write({name,manifest,code})。只去已批准的域名。清单示例（替换域名、路径和参数）：
+用 write({name,manifest,code})。只去已批准的域名。HTTP 请求用 https，长连接用 wss，两者只允许 443 端口，网址中省略端口号。清单示例（替换域名、路径和参数）：
 {"name":"market","title":"行情","about":"公开行情","goes":{"http":["market.example/bars*"],"socket":["stream.example"]},"gives":{"candles":{"kind":"candle@1","params":{"symbol":"text","period":["1h","4h","1d"]},"try":{"symbol":"BTC-USDT","period":"1h"},"live":"socket"}}}
 code 是 JS 函数体，return {history,live,read}。不能 import 或 fetch。
 - async history({output,params,from,to,now},gw) 返回按 at 升序的 [{at,known,v}]，只给已走完且 from ≤ at < to 的。用 await gw.json(url,{method,headers,body}) 或 gw.text，失败会抛错。按时间推进游标直到覆盖整段，短页不代表结束。
