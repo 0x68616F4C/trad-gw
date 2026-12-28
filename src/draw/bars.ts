@@ -1,0 +1,16 @@
+import { num, type Brush } from "./types";
+export const bars: Brush = {
+  kinds: ["value@1"],
+  point(r) {
+    const value = num(r, "value");
+    return { at: r.at, value, low: Math.min(0, value), high: Math.max(0, value) };
+  },
+  paint({ g, c, x, y, step, pixel }, rows) {
+    const w = Math.max(pixel, Math.min(24, step * 0.7));
+    for (const r of rows) {
+      g.fillStyle = r.value >= 0 ? c.up : c.down;
+      g.fillRect(x(r.at) - w / 2, y(0), w, y(r.value) - y(0));
+    }
+  },
+  read: (r, f) => [f(r.value)],
+};
