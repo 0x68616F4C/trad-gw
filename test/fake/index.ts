@@ -43,7 +43,7 @@ export function openFake({ seed = 1, every = 100, now = Date.now } = {}) {
         ws.send(JSON.stringify([output,symbol,start,period,bar(symbol,topic.last,span),true]));
       topic.last = start;
       const row = bar(symbol,start,span);
-      row[5] = Math.floor(row[5]! * (at-start)/span);
+      row[5] = Math.max(1, Math.floor(row[5]! * (at-start)/span));
       ws.send(JSON.stringify([output,symbol,at,period,row,false]));
     } else {
       ws.send(JSON.stringify([output,symbol,at,String(++trade),100+seq%2,seq%10+1,seq%2 ? "buy":"sell"]));

@@ -208,6 +208,12 @@ test("两段各只有一根时，影线仍落在各自覆盖内", () => {
     .filter((c) => c[0] === "fillRect" && c[3] === 1);
   expect(wicks.map((c) => c[1])).toEqual([500, 19500].map((t) => Math.floor(layout.xOf(t))));
 });
+test("来源没有成交量，成交量那格空着，不报错", () => {
+  const s = scene();
+  s.panes.push({ layers: [{ ...first(s), name: "成交量", as: "volume", unit: "币",
+    items: first(s).items.map((x) => { const { volume: _, ...v } = x.v; return { ...x, v }; }) }] });
+  expect(() => trace(s)).not.toThrow();
+});
 test("乱序输入按时间画，不改调用方的数据", () => {
   const s = scene(5);
   const expected = trace(s).calls;
