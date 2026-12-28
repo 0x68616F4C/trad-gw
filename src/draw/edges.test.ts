@@ -83,3 +83,19 @@ test("窄屏对比保留两条线的名字",()=>{
   expect(labels).toContain("MA 10");
   expect(labels).toContain("MA 20");
 });
+
+test("图例放不下时先省日期和带的数值，每一层的名字都在",()=>{
+  const band=(at:number)=>({at,known:at,v:{upper:48900.1,mid:48234.5,lower:47600.2}});
+  const layers=[layer,{...layer,name:"MA 10",as:"line" as const,items:items.map(x=>({...x,v:{value:48234.5}}))},
+    {...layer,name:"BOLL 20",as:"band" as const,items:items.map(x=>band(x.at))}];
+  for(const w of [360,520,820,1400]){
+    const ctx=createCanvas(w*2,960).getContext("2d"),labels:string[]=[];
+    ctx.fillText=t=>{labels.push(t)};
+    draw(ctx,{...scene,w:w*2,h:960,ratio:2,panes:[{layers}]});
+    expect(labels).toContain("MA 10");
+    expect(labels).toContain("BOLL 20");
+    expect(labels.includes("收")).toBe(w>360);
+    expect(labels.includes("48,900.1")).toBe(w===1400);
+    expect(labels.includes("开")).toBe(w>=820);
+  }
+});

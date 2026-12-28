@@ -46,47 +46,54 @@ export function legend(
   const c = s.theme;
   g.font = font.label;
   g.textAlign = "left";
-  let x = p.x;
-  const y = p.y + 15;
-  const namesOnly = series.length > 1 && p.w < 130 * series.length && series.every(d => d.l.as === "line");
-  function put(t: string, color: string, gap = 8) {
-    const w = g.measureText(t).width;
-    if (x + w <= p.x + p.w) {
-      g.fillStyle = color;
-      g.fillText(t, x, y);
-    }
-    x += w + gap;
+  type Part = { gap: number; w: number; color: string; text?: string; extra?: "date" | "band" | "line" | "ohl" | "change" | "close" };
+  let parts: Part[] = [];
+  // gap 是和前一项的间隔。
+  function put(gap: number, text: string, color: string, extra?: Part["extra"]) {
+    parts.push({ gap, text, color, extra, w: g.measureText(text).width });
   }
   for (const [i, { l, measure, brush, read: r }] of series.entries()) {
     const color = colors[i]!;
     if (l.as === "candles" && r) {
-      if (r.final === false) put("未收盘", c.gold);
-      put(l.name, c.muted);
-      if (p.w > 540) put(stamp(r.at), c.muted, 16);
+      if (r.final === false) put(20, "未收盘", c.gold);
+      put(r.final === false ? 8 : 20, l.name, c.muted, series.length > 1 ? "close" : undefined);
+      put(8, stamp(r.at), c.muted, "date");
       const fields = brush.read(r, fmt);
       const tint = r.value >= r.open! ? c.up : c.down;
-      for (let j = p.w < 390 ? 6 : 0; j < 8; j += 2) {
-        put(fields[j]!, c.muted, 4);
-        put(fields[j + 1]!, tint, 12);
+      for (let j = 0; j < 8; j += 2) {
+        const extra = j < 6 ? "ohl" : "close";
+        put(12, fields[j]!, c.muted, extra);
+        put(4, fields[j + 1]!, tint, extra);
       }
       if (r.open) {
         const pct = (r.value / r.open - 1) * 100;
-        put((pct > 0 ? "+" : "") + pct.toFixed(2) + "%", tint, 20);
+        put(12, (pct > 0 ? "+" : "") + pct.toFixed(2) + "%", tint, "change");
       }
     } else {
-      if (l.as === "line" || l.as === "band") {
-        if (x + 20 + g.measureText(l.name).width > p.x + p.w) break;
-        g.fillStyle = color;
-        g.fillRect(x, y - 1, 14, 2);
-        x += 20;
-      }
-      if (measure) put(measure, c.muted);
-      if (!measure || (l.name !== "成交量" && l.name !== "成交额")) put(l.name, c.muted);
-      if (namesOnly) continue;
-      if (!r) put("—", c.muted);
-      else for (const v of brush.read(r, fmt)) put(v, l.as === "line" || l.as === "band" ? color : c.ink);
-      x += 12;
+      const extra = l.as === "line" || l.as === "band" ? l.as : undefined;
+      const names = [measure, measure && (l.name === "成交量" || l.name === "成交额") ? undefined : l.name].filter((t) => t !== undefined);
+      if (extra) parts.push({ gap: 20, w: 14, color });
+      for (const [j, name] of names.entries()) put(j ? 8 : extra ? 6 : 20, name, c.muted);
+      if (!r) put(8, "—", c.muted, extra);
+      else for (const v of brush.read(r, fmt)) put(8, v, extra ? color : c.ink, extra);
     }
+  }
+  // 放不下就按次要到重要依次省掉，指标的名字留到最后。收盘价在右边的价签上也有。
+  const size = (list: Part[]) => list.reduce((sum, q) => sum + q.gap + q.w, -(list[0]?.gap ?? 0));
+  for (const extra of ["date", "band", "line", "ohl", "change", "close"]) {
+    if (size(parts) <= p.w) break;
+    parts = parts.filter((q) => q.extra !== extra);
+  }
+  const y = p.y + 15;
+  let x = p.x - (parts[0]?.gap ?? 0);
+  for (const [i, q] of parts.entries()) {
+    x += q.gap;
+    // 色条和它后面的名字一起留、一起省。
+    if (x + (q.text === undefined ? size(parts.slice(i, i + 2)) : q.w) > p.x + p.w) break;
+    g.fillStyle = q.color;
+    if (q.text === undefined) g.fillRect(x, y - 1, q.w, 2);
+    else g.fillText(q.text, x, y);
+    x += q.w;
   }
 }
 
