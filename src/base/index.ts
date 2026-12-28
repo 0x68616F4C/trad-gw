@@ -69,7 +69,8 @@ export function noteKey(feed: Feed): string {
 }
 
 export function sourcePeriod(feed: Feed): string | undefined {
+  const {period} = feed.params;
+  if (typeof period === "string" && spanMs(period)) return period;
   const input = Object.values(feed.from ?? {})[0];
-  if (input) return sourcePeriod(input);
-  return typeof feed.params.period === "string" ? feed.params.period : undefined;
+  return input && sourcePeriod(input);
 }

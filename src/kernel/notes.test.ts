@@ -80,3 +80,16 @@ test("非整点标记按原周期取数，清除后迟回的查询不能复活",
     expect(start).toBe(3600000);
   } finally {store.close()}
 });
+
+test("计算产出有自己的周期时，标记按产出而非输入对齐", async () => {
+  const store = openStore(":memory:");
+  const h = 3600000;
+  const feed = { module:"avg", output:"line", params:{period:"4h"},
+    from:{ bars:{module:"m",output:"bars",params:{period:"1h"}} } };
+  try {
+    store.add(feed, 1, [{at:0, known:4*h, v:{value:42}}]);
+    const notes = openNotes(store, hub);
+    await notes.add("a", feed, h, "均值 {value}");
+    notes.watch(feed, rows => expect(rows).toEqual([{at:0,session:"a",text:"均值 42"}])).drop();
+  } finally { store.close() }
+});

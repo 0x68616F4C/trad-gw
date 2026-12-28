@@ -157,8 +157,6 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       else if (x.do==="marks") {
         const s=data.get(feedKey(x.feed));
         if (!s || JSON.stringify(s.marks)===JSON.stringify(x.items)) return;
-        if (!Array.isArray(x.items) || x.items.some(m=>!Number.isSafeInteger(m.at)||typeof m.text!=="string"))
-          throw Error("请核对标记文字和时间");
         s.marks=x.items;
         schedule();
       } else if ("sub" in x) {

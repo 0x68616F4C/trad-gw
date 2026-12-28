@@ -331,3 +331,18 @@ test("设置列出未启用的长期收集，收回前指出依赖这份行情�
     rmSync(home,{recursive:true,force:true});
   }
 });
+
+test("窄屏隐藏设置入口时，点击标题不会打开设置",async()=>{
+  const {Page}=await import("./page");
+  const ui=await terminal();
+  try {
+    const page=new Page(ui.term);
+    let opened=false;
+    page.begin("标题".repeat(12),()=>{opened=true});
+    page.end("","");
+    expect(ui.text()).not.toContain("S 设置");
+    const {cell}=ui.term.size();
+    page.click(53*cell.w,cell.h);
+    expect(opened).toBeFalse();
+  } finally {ui.term.close()}
+});

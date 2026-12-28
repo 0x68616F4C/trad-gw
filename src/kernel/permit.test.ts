@@ -179,3 +179,23 @@ test("已批准直接返回，队首重查许可，只弹新增域名", async ()
     store.close();
   }
 });
+
+test("换版后旧批准失效，队列里的申请不再弹窗", async () => {
+  const store = openStore(":memory:");
+  const net = openNet();
+  const entered = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<"yes">();
+  let calls = 0;
+  const m = openModules({store, net, now:Date.now, approve:() => { calls++; entered.resolve(); return reply.promise }});
+  try {
+    const first = m.propose("a", ask);
+    const second = m.propose("b", {...ask, name:"other"});
+    await entered.promise;
+    await m.close();
+    reply.resolve("yes");
+    expect((await first).ok).toBeFalse();
+    expect((await second).ok).toBeFalse();
+    expect(calls).toBe(1);
+    expect(store.grants()).toEqual([]);
+  } finally { net.close(); store.close() }
+});

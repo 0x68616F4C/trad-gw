@@ -3,6 +3,8 @@ import {push, reply} from "./replies";
 
 test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
   for (const msg of [
+    {do:"marks",feed:{module:"m",output:"bars",params:{}},items:[{at:1.5,text:"结论",session:"a"}]},
+    {do:"marks",feed:{module:"m",output:"bars",params:{}},items:[{at:1,text:null,session:"a"}]},
     {do:"seen",here:true},
     {do:"seen",here:true,visible:"false"},
     {do:"now",sub:1,items:[{at:0}]},

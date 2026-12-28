@@ -37,7 +37,7 @@ test("换版拒绝改输入名、种类或数量", async () => {
 test("超过五个网站不弹批准窗口", async () => {
   const { store } = start();
   let count = 0;
-  const propose = proposals(store, async () => { count++; return "no"; });
+  const propose = proposals(store, async () => { count++; return "no"; }, new AbortController().signal);
   const hosts = Array.from({length:6},(_,i)=>i+".test");
   expect(await propose("人",{name:"data",title:"行情",why:"查行情",hosts})).toEqual({
     ok:false, say:"每次最多 5 个，请分开申请"

@@ -63,10 +63,10 @@ export class Page {
     this.fieldIndex=-1;this.rows=[];this.hits=[];this.cursor=0;
     for(let i=0;i<Math.max(1,Math.floor((this.term.size().rows-20)/4));i++)this.line();
     this.titleRow=this.rows.length;
-    this.action=action;
     const gap=this.cols-6-width(title)-6;
+    this.action=gap>0?action:undefined;
     this.line([{s:"GW    ",bold:true,fg:this.accent},{s:title,bold:true},
-      {s:action&&gap>0?" ".repeat(gap)+"S 设置":"",fg:this.accent}]);
+      {s:this.action?" ".repeat(gap)+"S 设置":"",fg:this.accent}]);
     this.line([{s:"─".repeat(this.cols),fg:this.muted}]);
   }
   line(runs:Run[]=[]){this.rows.push([{s:" ".repeat(this.margin)},...runs])}

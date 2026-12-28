@@ -291,5 +291,5 @@ export function openModules({ store, net, approve, now }: Options) {
     for (const s of sources.keys()) retire(s);
     await Promise.allSettled(tasks);
   }
-  return { propose: proposals(store, approve), submit, draft, list, revoke, rollback, stop, start, source, hub, close };
+  return { propose: proposals(store, approve, closing.signal), submit, draft, list, revoke, rollback, stop, start, source, hub, close };
 }

@@ -28,10 +28,12 @@ function label(value: unknown, key: string) {
   }
 }
 
-export function proposals(store: Store, approve: Approver) {
+export function proposals(store: Store, approve: Approver, signal: AbortSignal) {
+  const expired = { ok: false, say: "内核已关闭，请重新申请批准" };
   let tail = Promise.resolve();
   return async (who: string, p: Proposal) => {
     try {
+      if (signal.aborted) return expired;
       nameOf(p.name);
       label(p.title, "title");
       label(p.why, "why");
@@ -47,9 +49,11 @@ export function proposals(store: Store, approve: Approver) {
       if (!missing().length) return ready;
       const answer = tail.then(async () => {
         // 排队期间前一个窗口可能已经批准了部分域名。
+        if (signal.aborted) return expired;
         const fresh = missing();
         if (!fresh.length) return ready;
         const reply = await approve({ module, title, why, hosts: [...fresh] }).catch(() => "cannot");
+        if (signal.aborted) return expired;
         if (reply === "no") {
           store.event(who, `拒绝 ${module} 访问 ${fresh.join("、")}`);
           return { ok: false, say: "用户没有同意，请停止提交" };
