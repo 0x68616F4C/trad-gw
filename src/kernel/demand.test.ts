@@ -30,6 +30,7 @@ test("成交批量去重不丢，断线期间没有覆盖", async () => {
     }
   });
   await until(() => a.rows.length === 1);
+  step(3000);
   for (let i = 0; i < 100; i++) fake.tick();
   await until(() => a.rows.length === 101);
   expect(batches).toBeLessThanOrEqual(3);
@@ -39,8 +40,7 @@ test("成交批量去重不丢，断线期间没有覆盖", async () => {
   step(2 * m);
   await until(() => a.rows.length === 102);
   expect(store.covers(feed)).toEqual([
-    [end, end + 1],
-    [end + 2 * m, end + 2 * m + 1]
+    [end, end + 2000]
   ]);
 });
 

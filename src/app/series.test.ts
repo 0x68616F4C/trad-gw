@@ -62,3 +62,36 @@ test("同价收盘也要更新，已收盘的修订按写入顺序",()=>{
   s.add([{...row(0,2,61000),final:true}]);
   expect(s.items[0]?.v.value).toBe(2);
 });
+
+test("无周期只在实时延长末段，断开保留真实末尾",()=>{
+  const s=new Series({module:"m",output:"v",params:{}},{kind:"funding@1",params:{}},1);
+  s.add([],[[0,10],[20,30]]);
+  const view={from:0,to:60};
+  s.state={is:"live",last:25};
+  expect(s.visible(view).covers).toEqual([[0,10],[20,60]]);
+  s.state={is:"down",last:25};
+  expect(s.visible(view).covers).toEqual([[0,10],[20,30]]);
+});
+
+test("重连后从接通起投影，核对过的短段不切断收听，抽样停信立即收回",()=>{
+  const s=new Series({module:"m",output:"v",params:{}},{kind:"funding@1",params:{}},1);
+  const view={from:0,to:100};
+  s.state={is:"live",last:null,covers:[[0,10]],since:30};
+  expect(s.visible(view).covers).toEqual([[0,10],[30,100]]);
+  s.add([],[[40,50],[60,70]]);
+  expect(s.visible(view).covers).toEqual([[0,10],[30,100]]);
+  s.state={is:"live",last:null,covers:[[0,10],[40,50]],since:null};
+  expect(s.visible(view).covers).toEqual([[0,10],[40,50]]);
+});
+
+test("发现漏报后，新到的事件照样画得出来，中间仍算没收过",()=>{
+  const s=new Series({module:"m",output:"liquidation",params:{}},{kind:"liquidation@1",params:{},live:"socket"},1);
+  const v={price:1,size:1,side:"long"};
+  s.add([{at:100,known:100,id:"a",v}],[[0,200]]);
+  s.state={is:"live",last:100,since:null,covers:[[0,200]]};
+  s.add([{at:500,known:500,id:"b",v}]);
+  const {covers}=s.visible({from:0,to:1000});
+  expect(covers).toEqual([[0,200],[500,501]]);
+  s.state={...s.state,covers:[[0,200]]};
+  expect(s.visible({from:0,to:1000}).covers).toEqual([[0,200],[500,501]]);
+});

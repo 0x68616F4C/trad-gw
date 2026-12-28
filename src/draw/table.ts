@@ -3,6 +3,7 @@ import type { Context } from "./types";
 import { begin, decimals, digitsFont, range, type List } from "./list";
 import { format } from "./scale";
 import { font } from "./theme";
+import { sides } from "./dots";
 
 const names:Record<string,string>={
   price:"价格",size:"数量",side:"方向",last:"最新价",bid:"买一",ask:"卖一",
@@ -10,7 +11,6 @@ const names:Record<string,string>={
   buy:"买入量",sell:"卖出量",value:"数值",rate:"资金费率",hours:"周期（小时）",
   upper:"上轨",mid:"中轨",lower:"下轨"
 };
-const sides:Record<string,string>={buy:"买入",sell:"卖出",long:"多头",short:"空头"};
 
 function clock(at:number,day:boolean,ms:boolean) {
   const t=new Date(at);
@@ -35,7 +35,7 @@ export function table(g:Context,s:List) {
         return key==="rate" && typeof v==="number"?Number((v*100).toPrecision(12)):v;
       });
       const digits=decimals(values.filter((v):v is number=>typeof v==="number"));
-      const cells=values.map(v=>typeof v==="number"?format(v,digits)+(key==="rate"?"%":""):sides[String(v)]??"—");
+      const cells=values.map(v=>typeof v==="number"?format(v,digits)+(key==="rate"?"%":""):sides[String(v)]?.name??"—");
       const unit=key==="rate" || key==="hours"?undefined:s.units?.[key];
       const label=withUnit(names[key]??key,unit);
       const width=Math.max(Math.ceil(g.measureText(label).width)+1,...cells.map(v=>v.length*8));
@@ -73,9 +73,8 @@ export function table(g:Context,s:List) {
       g.fillText(label,x,60,space);
       g.font=key==="side"?font.label:digitsFont;
       for(const [i,text] of cells.entries()) {
-        const side=rows[i]!.v.side;
-        g.fillStyle=(key==="side" || key==="price") && side
-          ? side==="buy" || side==="long"?c.up:c.down : c.ink;
+        const side=key==="side" || key==="price"?sides[String(rows[i]!.v.side)]:undefined;
+        g.fillStyle=side?c[side.tone]:c.ink;
         g.fillText(text,x,82+(i+0.5)*step,space);
       }
     }

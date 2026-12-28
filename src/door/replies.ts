@@ -27,6 +27,8 @@ function state(x: unknown) {
   check(["off","live","filling","down","error"].includes(word(s.is,"is")));
   if (s.last !== null) number(s.last,"last");
   if (s.why !== undefined) check(typeof s.why === "string");
+  if (s.since !== undefined && s.since !== null) number(s.since,"since");
+  if (s.covers !== undefined) list(s.covers).forEach(span);
   if (s.retryAt !== undefined) number(s.retryAt,"retryAt");
 }
 

@@ -5,7 +5,7 @@ export type Role = "agent" | "block" | "start" | "desk";
 export type Hello = { as: Role; build: string; where?: string; block?: string; read?: boolean };
 export type Id = string | number;
 export type Open = { argv: string[]; label: string; beside?: string; side?: "right" | "below" };
-export type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number };
+export type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number; since?: number|null; covers?: Span[] };
 export type Ask =
   | { do: "find" }
   | { do: "settings" }

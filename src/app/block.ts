@@ -165,7 +165,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
         const s=[...data.values()].find(v=>v.sub===x.sub);
         if (!s) return;
         if (x.do==="state") {
-          if (x.state.is===s.state.is && x.state.why===s.state.why) return;
+          if (!x.state.covers && x.state.is===s.state.is && x.state.why===s.state.why) return;
           s.state=x.state;
           if (!hidden) status(x.state);
         } else {

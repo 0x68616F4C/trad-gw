@@ -100,8 +100,9 @@ openStore(file: string, now?: () => number): Store
 | 要做到 | 说明 |
 | --- | --- |
 | 加数据 `add(feed, by, items)` | `by` 是哪一版代码。只收走完的。和已有最新一条完全一样的不再写；不一样的追加一行。一次一个事务 |
-| 读数据 `read(feed, span, { knownBy?, last? })` | 每个身份只给最新的：先看版本新旧，再看写入先后。收起来的版本不看。`knownBy`：只给那时已经知道的。按 `at`、`id` 排好 |
-| 收过哪些 `cover(feed, by, span)` `covers(feed)` `gaps(feed, span)` | 相邻的合并。收起来的版本不算 |
+| 读数据 `read(feed, span, { knownBy?, last?, by? })` | 每个身份只给最新的：先看版本新旧，再看写入先后。收起来的版本不看。`by` 指定核对哪一版。`knownBy`：只给那时已经知道的。按 `at`、`id` 排好 |
+| 收过哪些 `cover(feed, by, span)` `covers(feed)` `gaps(feed, span)` | 相邻的合并。收起来的版本不算，读时连同内存中未落盘的尾段一起算 |
+| 连续收听 `listen(feed, by, from, margin)` | `heard(at)` 延长当前段，首个安全区间和以后约每分钟落盘一次。`stop()` 收尾，`discard()` 撤回本次收听推断并保留历史确认的部分 |
 | 版本 | 存每一版的清单、代码、谁写的、检查结果；哪一版在用；把某一版收起来（退回时用） |
 | 许可 | 哪个模块、哪个域名、什么时候批的；能收回 |
 | 一直收、块、选区、标记、想法、事件 | 照 arch.md 第 6 节的表 |
@@ -152,7 +153,7 @@ type Gate = { module: string; goes: { http: string[]; socket: string[] }; allowe
 openNet(o?: { dial?: (host: string) => string | null; now?: () => number }): Net   // dial 只给测试用：把域名指到本机的假交易所
 
 net.http(gate, ask: { url; method?: "GET" | "POST"; headers?; body? }): Promise<{ status; body }>
-net.join(gate, say: { url; join?; leave?; ping? }, on: { text(line, epoch, text); up(line, epoch); down(line, why, retryAt) }): Joined
+net.join(gate, say: { url; join?; leave?; ping? }, on: { text(line, epoch, text); pong?(line, epoch); up(line, epoch); down(line, why, retryAt) }): Joined
 joined.again()     // 退订再订，盘口接不上时用
 joined.leave()
 net.close()
@@ -162,7 +163,7 @@ net.close()
 - 同一个网站最多 4 个请求同时在飞，起步之间至少隔 120 毫秒。对方说太快了（429、418）就整站一起按它给的时间等，最多重试 3 次。一次最多 20 秒、10 MB。
 - 同一个模块、同一个地址只开一条长连接，几份数据共用，各订各的。没人用了 5 秒后关。
 - `on.text` 一条连接只叫一次，不是每个订阅叫一次。
-- 断了：1、2、4 … 最长 30 秒重试，重连后 `epoch` 加一，重新订阅。20 秒没消息就发心跳，45 秒没有任何消息就当成断了。电脑睡醒也要很快发现（看时钟跳了没有）。
+- 断了：1、2、4 … 最长 30 秒重试，重连后 `epoch` 加一，重新订阅。20 秒没消息就发心跳，文字与原生 pong 都刷新存活时间，45 秒没有任何消息就当成断了。电脑睡醒也要很快发现（看时钟跳了没有）。
 - 一条消息最大 4 MB。只收文字。
 
 ## 画图，`src/draw`
@@ -200,7 +201,7 @@ type Layout = { timeAt(x): number; xOf(t): number; paneAt(y): number | null; plo
 // source：某个模块的某一版，跑起来的样子 = 沙箱 + 连接 + 规矩
 openSource(o: { version: { module; n; manifest; code }; allowed: ReadonlySet<string>; net: Net; now }): Source
 source.past(feed, span): Promise<{ items: Item[]; bad: string[] }>     // 每条都过了规矩，不合的进 bad
-source.follow(feed, on: { items(items: Item[]); up(); down(why, retryAt); bad(why) }): { stop() }
+source.follow(feed, on: { items(items: Item[]); heard?(at: number); poll?(span: Span); up(); down(why, retryAt); bad(why) }): { stop() }
 source.calc(feed, inputs: Record<string, Item[]>): Promise<Item[]>
 source.close();  source.gone: Promise<string>
 ```
@@ -212,13 +213,13 @@ source.close();  source.gone: Promise<string>
 - `live: { every }` 的，无周期时每次回看 max(2 × every, staleMs) 毫秒，有周期时回看 every 加两个周期，保证覆盖上一根的起点。
 
 ```ts
-openHub(o: { store; source(module): Source | null; now }): Hub
+openHub(o: { store; source(module): Source | null; now; error?(name, why) }): Hub
 hub.use(who: string, feed, from: number, on: { past(items, covers); now(items); state(s) }): { more(from); drop() }
 hub.query(who, feed, span): Promise<{ items; covers: Span[]; state: State; asOf: number | null }>
 hub.always(feed, on: boolean)
 hub.changed(module)              // 换了版本或停了
 hub.list(): { feed; key; who: string[]; state: State; always: boolean }[]
-type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number }
+type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number; since?: number | null; covers?: Span[] }
 ```
 
 一份数据从开到停：
@@ -230,10 +231,12 @@ type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number |
 ```
 
 - 走完的才存盘，没走完的最新一条只放内存，新来的人也能拿到它。
-- **收过的范围只在真的收过时才写**：补来的，按问的那段写；实时的，走完一条写一条。断线那段不写，补上了才写。
+- **收过的范围只在真的收过时才写**：有周期的数据按走完的格子记，缺格按历史复查结果记。无周期历史按成功问到的区间记，定时取数也一样。
+- 无周期长连接接通并补完历史后，从接通起算。同一连接上任何消息或 pong 的收包时间都是在听的证明。断开或落盘只算到最后一次证明前 1 秒，不能用发现断开的时间。重连另起一段。
 - `past: false` 的（如盘口）补不回来，断的那段就留空。
 - `past: "recent"` 接通和重连后各成功取一次 [max(需求起点, 上次收到的 at), 现在)，可重试错误按原起点退避重试，从返回最早的 at（不早于 from）记到 to，空批不记。左翻和查早段只读已有数据。
-- 只留现在的种类（`price@1` `book@1`）不存盘，除非标了一直收（第 2 步再做）。
+- 只留现在的种类（`price@1` `book@1`）只在标了一直收时存盘。盘口每秒最多存一张，覆盖按连续收听记。
+- 无周期、可补历史、逐条留的数据，在接通 10 分钟后及之后每小时取最近 10 分钟的历史核对。只在共同区间比较本版身份，两头各留 1 秒，`recent` 从实际返回的最早一条算。历史多的补入，实时多的不报错，请求失败等下次。漏报写进模块错误，`find`、`draft` 都能看到。同一模块同版同一产出的所有品种从此只认历史确认，换版独立判断。
 - 同一份数据，每个人每秒最多收 10 次；按身份合并，成交不能丢，攒一批给。
 - `query`：没在收的，先取新的再答；在收的，直接答。都写明最新一条是几点的。
 - 换版本：新版先接上，收到东西了才停旧版。30 秒还没收到，就留在旧版并报错。
@@ -283,6 +286,7 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 - 客人先说 `hello { as: "block" | "agent" | "desk" | "start"; build; where?; block?; read? }`，内核答 `welcome { build }`。
 - 其余是一问一答 `{ id, do, … } → { id, ok } | { id, err }`，加上内核主动推的（`seen` `menu` `past` `now` `state` `marks` `open` `close` `front`），见 arch.md 第 7 节。
 - 什么身份能做什么，写成一张表。`agent` 带 `read` 的只能看。没有任何身份能批准、退回，除了 `start`（用户自己在“开始”页里点）；批准一律走 Approver。
+- 无周期订阅的 `state` 推送带 `covers` 快照，替换图块订阅范围内的旧覆盖。仅在 `live` 时，图块从 `since` 延到视窗右边，省略时延长末段，`null` 表示已发现抽样、不可延长。显示延长不写进查询或磁盘。
 - 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。
 - 块不在窗口里（接法说的）就不给它数据、也不算有人在用，最后一人离开后仍等 30 秒再停。还在但看不见时照常收，暂停画图和终端输出。
 - 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核填，存的是原话加位置，显示时现填。

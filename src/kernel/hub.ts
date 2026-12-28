@@ -9,14 +9,14 @@ import { pageSize } from "./history";
 import { issues } from "./issues";
 import { page, type Slot, type Context, type Plan, type On } from "./slot";
 export type { State } from "./slot";
-type Options = { store: Store; source(module: string): Source | null; now(): number };
+type Options = { error?: Context["error"]; store: Store; source(module: string): Source | null; now(): number };
 export type Hub = ReturnType<typeof openHub>;
 
 export function depends(feed: Feed, name: string): boolean {
   return feed.module === name || Object.values(feed.from ?? {}).some((input) => depends(input, name));
 }
 
-export function openHub({ store, source, now }: Options) {
+export function openHub({ store, source, now, error = (name, why) => store.event(name,why,"machine") }: Options) {
   const slots = new Map<string, Slot>();
   let closed = false;
 
@@ -156,7 +156,7 @@ export function openHub({ store, source, now }: Options) {
   const flush = alarm(Date.now, () => {
     for (const s of slots.values()) s.send();
   });
-  const ctx: Context = { store, now, slots, get, wake: wake.at, flush: flush.at, bad: bad.add };
+  const ctx: Context = { error, store, now, slots, get, wake: wake.at, flush: flush.at, bad: bad.add };
   function close() {
     closed = true;
     for (const s of slots.values()) s.stop();

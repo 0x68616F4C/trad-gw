@@ -82,3 +82,33 @@ test("写入包后、删除原行前强杀，重开只搬一次", async () => {
     } finally { db.close(); }
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
+
+test("连续收听一万次只写一行，强杀重开不多算", async()=>{
+  const dir=mkdtempSync("/tmp/gw-listen-"),file=dir+"/db";
+  const child=Bun.spawn([process.execPath,"-e",`
+    import {openStore} from "./index";
+    const store=openStore("${file}");
+    const line=store.listen(${JSON.stringify(feed)},1,0);
+    for(let i=1;i<=10000;i++)line.heard(i*10);
+    console.log(JSON.stringify(store.covers(${JSON.stringify(feed)})));
+    Bun.sleepSync(10000);
+  `],{cwd:import.meta.dir,stdout:"pipe",timeout:4000});
+  try{
+    const line=await child.stdout.getReader().read();
+    expect(new TextDecoder().decode(line.value).trim()).toBe("[[0,100000]]");
+    child.kill("SIGKILL");
+    await child.exited;
+    const db=new Database(file,{readonly:true});
+    try{expect(db.query("SELECT count(*) FROM cover").values()).toEqual([[1]])}finally{db.close()}
+    const s=openStore(file);
+    try{
+      const to=s.covers(feed)[0]![1];
+      expect(to).toBeGreaterThanOrEqual(40000);
+      expect(to).toBeLessThanOrEqual(99000);
+    } finally {s.close()}
+  }finally{
+    if(child.exitCode===null&&!child.signalCode)child.kill("SIGKILL");
+    await child.exited;
+    rmSync(dir,{recursive:true,force:true});
+  }
+});

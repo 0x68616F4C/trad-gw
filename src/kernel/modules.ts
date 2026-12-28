@@ -145,7 +145,7 @@ export function openModules({ store, net, approve, now }: Options) {
     });
     return src;
   }
-  const hub = openHub({ store, now, source });
+  const hub = openHub({ store, now, source, error });
   function change(who: string, name: string, on: boolean) {
     if (!store.active(name)) throw Error(`请先提交并通过 ${name} 的检查`);
     if (pending.has(name)) manual.add(name);

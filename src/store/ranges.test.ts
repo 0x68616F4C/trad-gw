@@ -58,3 +58,21 @@ test.each([1,2,3,4,5])("旧格式 %i 不能被误当成新格式", (version) =>
     expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*请先备份/);
     expect(db.query("SELECT name FROM sqlite_master").all()).toEqual([]);
   }));
+
+test("撤销收听推断时保留旧覆盖和本次核对，并按版隔离",()=>{
+  const s=openStore(":memory:");
+  try{
+    s.cover(feed,1,[0,50]);
+    s.cover(feed,1,[80,90]);
+    s.cover(feed,2,[85,110]);
+    const line=s.listen(feed,1,50);
+    line.heard(100000);
+    s.cover(feed,1,[120,150]);
+    s.cover(feed,1,[140,200]);
+    expect(s.covers(feed)).toEqual([[0,100000]]);
+    line.discard();
+    expect(s.covers(feed)).toEqual([[0,50],[80,110],[120,200]]);
+    s.hide("m",2);
+    expect(s.covers(feed)).toEqual([[0,50],[80,90],[120,200]]);
+  }finally{s.close()}
+});

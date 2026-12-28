@@ -28,7 +28,7 @@ export function order(a: Item, b: Item) {
 export function* runs(items: Item[], width: number) {
   let run: Span | undefined;
   for (const x of items.sort(order)) {
-    const end = x.at + (width || 1);
+    const end = x.at + width;
     if (run && x.at <= run[1]) run[1] = Math.max(run[1], end);
     else {
       if (run) yield run;
@@ -62,9 +62,11 @@ function missing(items: Item[], [from, to]: Span, width: number) {
   return gaps;
 }
 
-export async function recent(src: Source, feed: Feed, [from, to]: Span) {
+export async function events(src: Source, feed: Feed, [from, to]: Span) {
   const { items, bad } = await src.past(feed, [from, to]);
-  const first = items.reduce((min, x) => x.final === false ? min : Math.min(min, x.at), to);
+  const first = src.version.manifest.gives[feed.output]!.past === "recent"
+    ? items.reduce((min, x) => x.final === false ? min : Math.min(min, x.at), to)
+    : from;
   const cover: Span | undefined = bad.length || first === to ? undefined : [Math.max(from, first), to];
   return { items, bad, cover };
 }

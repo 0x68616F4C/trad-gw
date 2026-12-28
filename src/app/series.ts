@@ -9,6 +9,16 @@ function order(a: Item, b: Item) {
   return a.at - b.at || (a.id === b.id ? 0 : (a.id ?? "") < (b.id ?? "") ? -1 : 1);
 }
 
+function merge(spans:Span[]) {
+  const merged: Span[]=[];
+  for (const [a,b] of spans.sort((a,b)=>a[0]-b[0])) {
+    const tail=merged.at(-1);
+    if (tail && tail[1]>=a) tail[1]=Math.max(b,tail[1]);
+    else merged.push([a,b]);
+  }
+  return merged;
+}
+
 export class Series {
   readonly type;
   readonly period;
@@ -16,18 +26,30 @@ export class Series {
   items: Item[] = [];
   covers: Span[] = [];
   marks: {at:number; text:string}[] = [];
-  state: State = { is:"filling", last:null };
+  private status: State = { is:"filling", last:null };
+  get state() { return this.status; }
+  set state(s:State) {
+    this.status=s;
+    if (s.covers) this.covers=s.covers;
+  }
   from = Infinity;
   private page?: Range & {data:Series};
   private loading=false;
 
   visible(range:Range): {items:Item[];covers:Span[]} {
     const page=this.page;
-    if (!page || range.from>=this.from || range.from>=page.to || range.to<=page.from) return this;
+    let covers=this.covers;
+    const tail=covers.at(-1);
+    const start=this.state.since===undefined ? tail?.[1] : this.state.since;
+    if (!this.period && this.state.is==="live" && start!=null && start<range.to)
+      covers=merge([...covers,[start,range.to]]);
+    // 会漏的频道只能证明收到的那一刻，空白处仍画斜线。
+    if (this.state.since===null) covers=merge([...covers,...this.items.map((x):Span=>[x.at,x.at+1])]);
+    if (!page || range.from>=this.from || range.from>=page.to || range.to<=page.from) return {items:this.items,covers};
     if (range.to<=this.from) return page.data;
     return {
       items:page.data.items.concat(this.items),
-      covers:page.data.covers.concat(this.covers)
+      covers:page.data.covers.concat(covers)
     };
   }
 
@@ -100,15 +122,9 @@ export class Series {
         changed=true;
       }
       // 实时消息没有 covers，未收盘的周期也要能看到，不能填平断线处。
-      if (!ranges || x.final===false || this.type.keep==="now")
-        spans.push([x.at,x.at+(this.period ?? 1)]);
+      if (this.period && (!ranges || x.final===false)) spans.push([x.at,x.at+this.period]);
     }
-    const merged: Span[]=[];
-    for (const [a,b] of spans.sort((a,b)=>a[0]-b[0])) {
-      const tail=merged.at(-1);
-      if (tail && tail[1]>=a) tail[1]=Math.max(b,tail[1]);
-      else merged.push([a,b]);
-    }
+    const merged=merge(spans);
     const limit = this.type.keep==="now" ? 1 : typeof this.type.keep==="number" ? this.type.keep : 12000;
     if (rows.length>limit) {
       rows.splice(0,rows.length-limit);
