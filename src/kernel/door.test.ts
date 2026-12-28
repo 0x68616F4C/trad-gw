@@ -431,3 +431,44 @@ test("接法离线时放回一格、关掉另一格，重连核对两边", async
   await guest("desk");
   await until(()=>here(x.block) && !here(y.block));
 });
+
+test("强杀一块，另外七块继续收，界面重连后按原编号和菜单重开",async()=>{
+  const {home,guest,messages,fake,kernel,step}=setup();
+  const desk=await guest("desk");
+  const a=await guest("agent");
+  const menu={block:"chart" as const,title:"原图",panes:[{layers:[{as:"candles",feed:bars}]}]};
+  const {where,block}=await a.call({do:"show",menu});
+  const worker=Bun.spawn([process.execPath,"-e",`
+    import {connect} from "./src/door";
+    const c=await connect(${JSON.stringify({as:"block",where,block,build:"test"})},{home:${JSON.stringify(home)}});
+    await c.call(${JSON.stringify({do:"use",sub:"x",feed:bars,from:end})});
+    await c.gone;
+  `],{cwd:import.meta.dir+"/../..",stderr:"inherit"});
+  try {
+    const who=()=>kernel.modules.hub.list()[0]?.who??[];
+    for(let i=0;i<7;i++){
+      const b=await guest("block",false,"窗"+i);
+      await b.call({do:"use",sub:i,feed:bars,from:end});
+    }
+    await until(()=>who().length===8 && fake.symbols.length===1);
+    worker.kill("SIGKILL");
+    await worker.exited;
+    await until(()=>who().length===7);
+    expect(who()).not.toContain(where);
+    desk.close();
+    messages.length=0;
+    step(1000);
+    fake.tick();
+    await until(()=>new Set(messages.flatMap(x=>x.do==="now"&&x.items.some(y=>y.known===end+1000)?[x.sub]:[])).size===7);
+    await guest("desk");
+    const b=await guest("block",false,where,block);
+    await until(()=>messages.some(x=>x.do==="menu"));
+    expect(messages.find(x=>x.do==="menu")?.menu).toEqual(menu);
+    await b.call({do:"use",sub:"恢复",feed:bars,from:end});
+    await until(()=>messages.some(x=>x.do==="past"&&x.sub==="恢复"&&x.items.at(-1)?.known===end+1000));
+    expect(fake.opens).toBe(1);
+  } finally {
+    if(worker.exitCode===null&&!worker.signalCode)worker.kill();
+    await worker.exited;
+  }
+});

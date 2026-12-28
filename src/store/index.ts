@@ -1,3 +1,4 @@
+import { statfsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { schema } from "./schema";
 import { facts } from "./facts";
@@ -16,7 +17,7 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
     db.run("PRAGMA busy_timeout=2000");
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
     if (version > 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请升级网关后再打开`);
-    if (version > 0 && version < 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请删掉重来`);
+    if (version > 0 && version < 5) throw Error(`数据库格式为 ${version}，当前只支持格式 5，请先备份，再换一个空目录启动网关`);
     if (!readonly) {
       db.exec(schema);
       if (!version) db.run("PRAGMA user_version=5");
@@ -40,6 +41,11 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
     if (!readonly) prune();
     return {
       ...data,
+      free() {
+        if (file === ":memory:") return Infinity;
+        const disk = statfsSync(file);
+        return disk.bavail * disk.bsize;
+      },
       close() {
         clearTimeout(timer);
         data.close();

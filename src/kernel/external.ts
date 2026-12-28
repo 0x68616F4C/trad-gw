@@ -1,6 +1,5 @@
 import type { Item, Span } from "../base/index";
 import { chunks, closedSpan, confirmPast, fillEvents, mergeItems, pageEnd, pageSize, recent, retryable, runs } from "./history";
-import { grouped } from "./issues";
 import { Slot, type Client } from "./slot";
 import type { Source } from "./source";
 
@@ -218,7 +217,7 @@ export class External extends Slot {
 
   private connect(src: Source, fresh = false, queryFrom = Infinity) {
     const watch = src.follow(this.feed, {
-      ...grouped((why, notify) => this.ctx.bad(this.key, why, notify)),
+      bad: (why) => this.ctx.bad(this.key, why),
       up: () => {
         if (this.src === src) void this.fill(fresh, queryFrom);
         queryFrom = Infinity;

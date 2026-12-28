@@ -7,7 +7,7 @@ import { openStore, type Store } from "../store";
 import { touchId } from "../touchid";
 import { openModules, type Approver, type Modules } from "./modules";
 import { openDoor } from "./door";
-import { alarm } from "./source";
+import { alarm } from "./alarm";
 
 type Options = {
   build:string; home?:string; now?:()=>number; argv?:string[]; net?:Net; approve?:Approver;

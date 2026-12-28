@@ -134,7 +134,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       } catch (e) {
         b.here = false;
         save(b);
-        throw Error(`菜单已保存为块 ${block}，请连接界面再打开：${String(e)}`);
+        throw Error(`菜单已保存为块 ${block}，请在开始页重开这块图。${e instanceof Error ? e.message : String(e)}`);
       }
     }
     if (old) for (const v of views) if (v.h.block === block) v.menu(b);

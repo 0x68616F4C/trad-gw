@@ -20,12 +20,16 @@ type Peer = {
 type Socket = Bun.Socket<Peer>;
 type Job = { open:boolean; resolve(x:string):void; reject(e:Error):void; timer:ReturnType<typeof setTimeout> };
 
+function reason(e: unknown) {
+  return (e instanceof Error ? e.message : String(e)).replace(/^(Error: )+/, "");
+}
+
 export function openDoor({path,build,argv,modules,store,count,replace}:Options) {
   const sockets=new Set<Socket>();
   const jobs=new Map<Id,Job>();
   let desk:Socket|undefined, serial=0, guests=0, closing=false;
   const blocks=openBlocks({store,modules,argv,desk(msg) {
-    if (!desk) throw Error("请先连接界面接法再开关窗口");
+    if (!desk) throw Error("窗口服务未连接，请重开网关后再操作");
     if (jobs.size>=32) throw Error("界面还没处理完，请稍后再试");
     const key=++serial;
     const p=Promise.withResolvers<string>();
@@ -45,9 +49,9 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     clearTimeout(job.timer);
     try {
       if ("err" in x) throw Error(word(x.err,"err",4096));
-      if (!job.open && x.ok!==true) throw Error("需要界面确认完成");
+      if (!job.open && x.ok!==true) throw Error("窗口没有确认操作，请查看窗口后再试");
       job.resolve(job.open?word(x.ok,"where"):"");
-    } catch(e) {job.reject(Error(String(e)));}
+    } catch(e) {job.reject(Error(reason(e)));}
   }
 
   function peer(socket:Socket):Peer {
@@ -59,12 +63,12 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     function join(x:Row) {
       h=hello(x);
       if (h.build!==build) {
-        if (h.as==="desk") throw Error("界面接法版本不同，请由当前内核重新启动");
+        if (h.as==="desk") throw Error("窗口服务版本不同，请重开网关");
         send({do:"welcome",build});
         return;
       }
       if (h.as==="desk") {
-        if(desk) throw Error("已有界面接法，请先断开旧连接");
+        if(desk) throw Error("已有界面连接，请先关闭旧的窗口服务");
         desk=socket;
       }
       const initial=h.as==="block" && h.block ? blocks.get(h.block) : undefined;
@@ -111,7 +115,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         case "pick": blocks.notes.pick(h!.block??who,blocks.feed(x.feed),span(x));break;
         case "open": {
           const o=opening(x);
-          if (!desk) throw Error("请先连接界面接法");
+          if (!desk) throw Error("窗口服务未连接，请重开网关后再操作");
           return await blocks.desk({do:"open",...o,beside:o.beside??h!.where});
         }
         case "rollback": modules.rollback(who,name(),number(x.n,"n"));break;
@@ -141,7 +145,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       void request(x).then(ok=>{
         if(!dead) send({id:key,ok});
       }).catch(e=>{
-        if(!dead) send({id:key,err:String(e)});
+        if(!dead) send({id:key,err:reason(e)});
       }).finally(()=>busy.delete(key));
     });
     return {read,send,drain:box.drain,close() {
@@ -152,7 +156,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         desk=undefined;
         for(const job of jobs.values()) {
           clearTimeout(job.timer);
-          job.reject(Error("界面已断开，请重新连接"));
+          job.reject(Error("窗口服务已断开，请重开网关后再试"));
         }
         jobs.clear();
       }
@@ -175,7 +179,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     data(socket,bytes) {
       try {socket.data.read(bytes);} catch(e) {
         socket.data.close();
-        socket.end(JSON.stringify({err:String(e)})+"\n");
+        socket.end(JSON.stringify({err:reason(e)})+"\n");
       }
     },
     drain(socket) {socket.data.drain();},

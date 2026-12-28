@@ -54,7 +54,7 @@ test("只读和可写都拒绝未来格式，不建表", () =>
 test.each([1,2,3,4])("旧格式 %i 不能被误当成新格式", (version) =>
   disk((file, db) => {
     db.run(`PRAGMA user_version=${version}`);
-    expect(() => openStore(file).close()).toThrow(/格式.*请删掉重来/);
-    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*请删掉重来/);
+    expect(() => openStore(file).close()).toThrow(/格式.*请先备份/);
+    expect(() => openStore(file, { readonly: true }).close()).toThrow(/格式.*请先备份/);
     expect(db.query("SELECT name FROM sqlite_master").all()).toEqual([]);
   }));

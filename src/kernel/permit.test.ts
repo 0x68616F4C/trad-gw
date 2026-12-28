@@ -166,11 +166,11 @@ test("已批准直接返回，队首重查许可，只弹新增域名", async ()
   });
   try {
     const full = await m.propose("a", ask);
-    expect(full).toEqual({ ok: true, say: "已经可以去了" });
+    expect(full).toEqual({ ok: true, say: "这些网站已经获批，可以提交模块" });
     expect(calls).toHaveLength(0);
     const requests = [["market.test", "one.test"], ["one.test", "two.test"], ["two.test"]];
     const results = await Promise.all(requests.map((hosts) => m.propose("a", { ...ask, hosts })));
-    expect(results.at(-1)?.say).toBe("已经可以去了");
+    expect(results.at(-1)?.say).toBe("这些网站已经获批，可以提交模块");
     expect(calls).toEqual([["one.test"], ["two.test"]]);
     expect(store.events()).toHaveLength(2);
   } finally {

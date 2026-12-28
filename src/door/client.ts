@@ -76,7 +76,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
   async function command(peer: Socket, x: Row) {
     const key = id(x.id);
     try {
-      if (!desk || hello.as!=="desk") throw Error("请先连接界面接法");
+      if (!desk || hello.as!=="desk") throw Error("窗口服务未连接，请重开网关后再操作");
       let ok: string | true = true;
       if (x.do==="open") ok=await desk.open(opening(x));
       else if (x.do==="close") await desk.close(word(x.where,"where"));
@@ -94,10 +94,10 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
         close();
         return;
       }
-      if (x.do!=="welcome") throw Error("内核未返回 welcome");
+      if (x.do!=="welcome") throw Error("内核没有确认连接，请检查网关版本后重连");
       const actual=word(x.build,"build");
       if (actual!==build) {
-        if (hello.as==="desk") throw Error("请由当前内核启动同版界面接法");
+        if (hello.as==="desk") throw Error("窗口服务版本不同，请重开网关");
         // 已连接过的客人跟随新版本，不能把刚换好的内核换回旧版。
         if (joined) {
           build=actual;
@@ -135,14 +135,14 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       options.on?.(push(x));
       return;
     }
-    if (typeof x.id!=="number") throw Error("内核回复缺少数字 id");
+    if (typeof x.id!=="number") throw Error("内核回复缺少请求编号，请检查网关版本后重连");
     const p=waiting.get(x.id);
     if (!p) return;
     waiting.delete(x.id);
     clearTimeout(p.timer);
     if ("err" in x) p.reject(Error(String(x.err)));
     else if ("ok" in x) p.resolve(x.ok);
-    else p.reject(Error("内核回复缺少 ok 或 err"));
+    else p.reject(Error("内核回复缺少结果，请用 find 或 draft 核实后再试"));
   }
   function dial() {
     if (closed) return;
@@ -172,7 +172,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       waiting.clear();
       if (closed) return;
       if (hello.as==="desk") {
-        ready.reject(Error("未连上内核，请由内核启动界面接法"));
+        ready.reject(Error("未连上内核，请重开网关以启动窗口服务"));
         close();
         return;
       }

@@ -49,7 +49,10 @@ for (const socket of [false,true]) test(socket ? "live 连续失败退避" : "�
   const { install, step } = start();
   const out = { ...manifest.gives.candles!, live: socket ? "socket" as const : { every: 1000 } };
   const src = install({...manifest,gives:{candles:out}}, `let n=0; return {
-    ${socket?"live":"history"}(){ if(++n===8)return []; throw Error("失败") }
+    ${socket?"live":"history"}({now}) {
+      if (++n!==8) throw Error("失败");
+      return [{at:Math.floor(now/60000)*60000,known:now,final:false,v:{open:1,high:1,low:1,close:1,volume:1}}];
+    }
   }`);
   const times: number[] = [];
   let up = false, clock = end;

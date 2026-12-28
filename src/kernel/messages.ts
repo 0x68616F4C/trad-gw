@@ -99,12 +99,14 @@ export function messages(
                 }
                 continue;
               }
+              const type = rules.get(out.kind)!;
               if (!("known" in body) && typeof body.at === "number") {
-                const span = spanOf(rules.get(out.kind)!, w.feed.params);
+                const span = spanOf(type, w.feed.params);
                 body.known = body.final === false ? received : body.at + (span ?? 0);
               }
               const item = valid(body, w.feed, version);
               if (item.known > received) throw Error("known 晚于收包时间，请核对时间，尚未走完请标 final:false");
+              if (!type.rare) w.next = received + type.staleMs + 1;
               if (w.lost) {
                 w.lost = false;
                 w.on.up();

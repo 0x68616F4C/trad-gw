@@ -368,3 +368,36 @@ test("删掉再加回的取数产出核对所有上线版，含收起版，不�
   expect(store.active("fake")).toBe(current);
   expect((await send("USDT")).live).toBeTrue();
 });
+
+test("正在收时新增盘口、换版再退回，旁边模块逐批不停",async()=>{
+  const {m,store,now,step,fake}=setup();
+  const {sink}=await import("./hub.fixture");
+  for(const name of ["fake","other"]){
+    store.permit(name,"market.test");
+    store.saveVersion({manifest:{...onlyBars,name},code,author:"test",checks:[{ok:true}]});
+    store.activate(name,1);
+  }
+  const a=sink(), b=sink();
+  const from=Math.floor(now()/60000)*60000;
+  m.hub.use("原图",feed,from,a);
+  m.hub.use("旁边",{...feed,module:"other"},from,b);
+  await until(()=>a.rows.length>0&&b.rows.length>0);
+  b.states.length=0;
+  const next={...onlyBars,gives:{...onlyBars.gives,book:manifest.gives.book!}};
+  for(const n of [2,3,1]){
+    if(n===1)m.rollback("用户","fake",1);
+    else {
+      const js=code.replace("return item ?", "if(item&&!extra)item.v.volume="+n+";return item ?");
+      const work=m.submit("会话",{name:"fake",manifest:next,code:js});
+      step(1);fake.tick();
+      await until(()=>b.rows.at(-1)?.known===now());
+      expect((await work).live).toBeTrue();
+    }
+    step(1);fake.tick();
+    await until(()=>b.rows.at(-1)?.known===now() && a.rows.at(-1)?.known===now() &&
+      (n===1 ? a.rows.at(-1)?.v.volume!==3 : a.rows.at(-1)?.v.volume===n));
+    expect(m.source("fake")?.version.n).toBe(n);
+    expect(b.states).toEqual([]);
+    expect(a.states.some(s=>["off","down","error"].includes(s.is))).toBeFalse();
+  }
+});

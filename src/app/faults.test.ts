@@ -1,0 +1,34 @@
+import { expect, spyOn, test } from "bun:test";
+import { PassThrough } from "node:stream";
+import { feedKey } from "../base";
+import * as chart from "../draw";
+import { openTerm } from "../term";
+import { screen } from "./screen";
+import { Series } from "./series";
+import { View } from "./view";
+
+test("行情断开时画灰色旧图，时间用最后一条行情的已知时间，补齐前不显示实时",async()=>{
+  const term=await openTerm({input:new PassThrough(),output:new PassThrough(),env:{SSH_TTY:"test"}});
+  const draw=spyOn(chart,"draw");
+  try {
+    const feed={module:"fake",output:"candles",params:{period:"1m"}};
+    const s=new Series(feed,{kind:"candle@1",params:{},live:"socket"},1);
+    const at=6000000, known=at+23000;
+    s.add([{at,known,final:false,v:{open:100,high:105,low:99,close:104,volume:17}}]);
+    const view=new View();
+    view.reset(60000,false,820,known);
+    const paint=screen(term,view);
+    term.picture=async()=>{};
+    const frame=async()=>{
+      await paint({block:"chart",title:"测试",panes:[{layers:[{as:"candles",feed}]}]},new Map([[feedKey(feed),s]]),"");
+      return draw.mock.calls.at(-1)![1];
+    };
+    s.state={is:"down",last:at,why:"连接中断，将自动重试"};
+    const stale=await frame();
+    expect(stale.state.tone).toBe("stale");
+    expect(stale.state.text).toContain(new Date(known).toTimeString().slice(0,8));
+    expect(stale.panes[0]?.layers[0]?.items).toEqual(s.items);
+    s.state={is:"filling",last:at};
+    expect((await frame()).state.tone).toBe("filling");
+  } finally {draw.mockRestore();term.close();}
+});

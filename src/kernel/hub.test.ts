@@ -139,13 +139,25 @@ test("装死和时钟跳变后重新连接、补齐", async () => {
     fake.silent(false);
     step(20000);
     await until(() => fake.opens === 2 && store.covers(bars)[0]?.[1] === 101 * m);
-    step(2 * m);
+    fake.silent();
+    step(10 * m);
     await until(() => a.states.at(-1)?.is === "down");
     expect(a.states.at(-1)!.why).toContain("时钟");
     expect(store.covers(bars)).toEqual([[90 * m, 101 * m]]);
+    expect(a.states.at(-1)?.last).toBe(101*m);
     step(1100);
-    await until(() => store.covers(bars)[0]?.[1] === 103 * m);
-    expect(store.read(bars, [90 * m, 103 * m])).toHaveLength(13);
+    await until(() => fake.opens === 3 && fake.symbols.includes("A"));
+    await Bun.sleep(50);
+    expect(a.states.at(-1)?.is).toBe("down");
+    fake.silent(false);
+    fake.delay(80);
+    fake.tick();
+    await until(() => fake.opens === 3 && a.states.at(-1)?.is === "filling");
+    expect(store.gaps(bars,[101*m,111*m])).toEqual([[101*m,111*m]]);
+    await until(() => a.states.at(-1)?.is === "live" && a.rows.at(-1)?.at === 111*m);
+    expect(store.covers(bars)).toEqual([[90*m,111*m]]);
+    expect(a.rows.filter(x=>x.at>=101*m && x.final!==false).map(x=>x.at))
+      .toEqual(Array.from({length:10},(_,i)=>(101+i)*m));
   } finally {
     timers.mockRestore();
   }

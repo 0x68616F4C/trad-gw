@@ -1,7 +1,8 @@
 import { cleanParams, feedKey, type Feed, type Span } from "../base/index";
 import { kind, spanOf } from "../kinds/index";
 import type { Store } from "../store/index";
-import { alarm, type Source } from "./source";
+import { alarm } from "./alarm";
+import type { Source } from "./source";
 import { Derived } from "./derived";
 import { External } from "./external";
 import { pageSize } from "./history";
@@ -70,14 +71,49 @@ export function openHub({ store, source, now }: Options) {
     const result = await get(p).query(who, [from, end], p);
     return page({ ...result, next: result.next ?? (end < to ? end : null) });
   }
-  function always(feed: Feed, on: boolean) {
-    const p = plan(feed);
-    store.keep(p.feed, on);
+  const heavy = new Map<string, Feed>();
+  const warning = "磁盘剩余不足 1 GB，已暂停后台收集盘口和成交，请腾出空间，网关会自动恢复";
+  let paused = false, checkAt = -Infinity;
+  function background(p: Plan, on: boolean) {
     if (!on && !slots.has(feedKey(p.feed))) return;
     const s = get(p);
     s.always = on;
     if (on) s.need();
+    else if (paused && !s.wanted) s.stop();
     else s.release();
+  }
+  function space() {
+    if (!heavy.size) return;
+    if (now() >= checkAt) {
+      checkAt = now() + 30000;
+      try {
+        const low = store.free() < 1024 ** 3;
+        if (low !== paused) {
+          paused = low;
+          for (const feed of heavy.values()) {
+            try { background(plan(feed), !low); }
+            catch (e) { console.error("请检查模块是否启用", feedKey(feed), e); }
+          }
+          store.event("kernel", low ? warning : "磁盘空间已恢复，继续后台收集", "machine");
+        }
+      } catch (e) {
+        console.error("磁盘检查或记录失败，请检查数据目录权限和剩余空间", e);
+      }
+    }
+    wake.at(checkAt);
+  }
+  function always(feed: Feed, on: boolean) {
+    const p = plan(feed);
+    store.keep(p.feed, on);
+    if (p.out.kind === "book@1" || p.out.kind === "trade@1") {
+      const key = feedKey(p.feed);
+      if (on) {
+        heavy.set(key, p.feed);
+        space();
+        if (paused) return;
+      } else heavy.delete(key);
+    }
+    background(p, on);
   }
   function changed(module: string) {
     const src = source(module);
@@ -93,7 +129,7 @@ export function openHub({ store, source, now }: Options) {
     }
   }
   function list() {
-    return [...slots.values()].map((s) => ({
+    const rows = [...slots.values()].map((s) => ({
       feed: s.feed,
       key: s.key,
       state: s.state,
@@ -103,8 +139,15 @@ export function openHub({ store, source, now }: Options) {
         ...[...s.parents.keys()].map((p) => p.key)
       ])]
     }));
+    if (paused) for (const [key, feed] of heavy) {
+      const row = rows.find(x => x.key === key);
+      if (row) row.state = { ...row.state, why: [row.state.why, warning].filter(Boolean).join("。") };
+      else rows.push({key, feed, state:{is:"off",last:null,why:warning},who:[],always:false});
+    }
+    return rows;
   }
   const wake = alarm(now, () => {
+    space();
     for (const s of slots.values()) s.tick();
     bad.flush();
   });

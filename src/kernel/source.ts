@@ -2,7 +2,7 @@ import { feedKey, type Feed, type Item, type Manifest, type Span } from "../base
 import { openBox, type Box } from "../box/index";
 import { spanOf } from "../kinds/index";
 import type { Net, Say } from "../net/index";
-import { listener } from "./issues";
+import { alarm } from "./alarm";
 import { messages, record, rules, valid, type Watch, type Listener } from "./messages";
 export { confirmPast } from "./history";
 export type Version = { module: string; n: number; manifest: Manifest; code: string };
@@ -22,33 +22,11 @@ function checkSay(x: unknown): x is Say {
     Object.keys(x).every((k) => ["url", "join", "leave", "ping"].includes(k) && typeof x[k] === "string")
   );
 }
-// 只有注入可拨快的钟时，才提前复查尚未到的期限。
-export function alarm(now: () => number, run: () => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let due = Infinity;
-  function cancel() {
-    clearTimeout(timer);
-    due = Infinity;
-  }
-  function at(time: number) {
-    if (time >= due) return;
-    cancel();
-    due = time;
-    const ms = Math.min(now === Date.now ? 2147483647 : 75, Math.max(0, time - now()));
-    timer = setTimeout(() => {
-      due = Infinity;
-      run();
-    }, ms);
-    timer.unref();
-  }
-  return { at, cancel };
-}
-
 export function openSource({ version, allowed, net, now, inspect }: Options) {
   const { module, manifest, n, code } = version;
   // 换版时两个沙箱的 mem 互相独立，各自需要一次 read。
   const gate = { module: module + "@" + n, allowed, goes: manifest.goes ?? { http: [], socket: [] } };
-  type Subscription = Watch & { delay: number };
+  type Subscription = Watch & { delay: number; stale: number; freshUntil: number };
   const watches = new Set<Subscription>();
   let box: Box | undefined;
   let loading: Promise<Box> | undefined;
@@ -201,10 +179,14 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
           up(line, epoch) {
             w.line = line;
             w.epoch = epoch;
-            w.lost = false;
-            on.up();
+            // 重连握手成功不代表行情恢复，等第一条有效数据再放行。
+            w.lost = epoch > 1 && Number.isFinite(w.stale);
+            w.next = now() + w.stale + 1;
+            wake.at(w.next);
+            if (!w.lost) on.up();
           },
           down(_, why, retry) {
+            w.next = Infinity;
             detach(w);
             on.down(why, retry);
           }
@@ -217,13 +199,17 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
         const window = width ? live.every + 2 * width : Math.max(2 * live.every, k.staleMs);
         const { items, bad } = await past(feed, [end - window, end + 1]);
         if (!watches.has(w)) return;
-        if (!w.line) {
+        w.next = end + live.every;
+        bad.forEach(s => on.bad(s));
+        for (const item of items) w.freshUntil = Math.max(w.freshUntil, item.known + w.stale);
+        if (end >= w.freshUntil) {
+          w.line = undefined;
+          on.down("行情已停更，将自动重新查询", w.next);
+        } else if (!w.line) {
           w.line = "poll";
           on.up();
         }
-        bad.forEach((s) => on.bad(s));
         if (items.length) on.items(items);
-        w.next = end + live.every;
       } else on.up();
       w.delay = 1000;
     } catch (e) {
@@ -240,8 +226,10 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
 
   function follow(feed: Feed, on: Listener) {
     if (closed) throw Error("模块已关闭，请重新启用");
-    spec(feed);
-    const w: Subscription = { delay: 1000, key: feedKey(feed), feed, on: listener(on), next: Infinity };
+    const out = spec(feed);
+    const type = rules.get(out.kind)!;
+    const stale = type.rare ? Infinity : type.staleMs;
+    const w: Subscription = { stale, freshUntil: now() + stale, delay: 1000, key: feedKey(feed), feed, on, next: Infinity };
     retireWhenFree = false;
     watches.add(w);
     void start(w);
@@ -275,8 +263,21 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
   const wake = alarm(now, () => {
     for (const w of watches)
       if (!w.busy) {
-        if (w.next <= now()) void start(w);
-        else wake.at(w.next);
+        if (w.next > now()) wake.at(w.next);
+        else if (!w.joined || !w.line) void start(w);
+        else {
+          w.lost = true;
+          w.next = now() + w.stale + 1;
+          wake.at(w.next);
+          w.on.down("行情已停更，正在重新订阅", w.next);
+          try { w.joined.again(); }
+          catch (e) {
+            w.joined.leave();
+            w.joined = undefined;
+            detach(w);
+            w.on.down(String(e), w.next);
+          }
+        }
       }
     if (box && !jobs && !watches.size) {
       if (now() >= idle) void retire();

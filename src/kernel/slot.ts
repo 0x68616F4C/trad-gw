@@ -51,7 +51,7 @@ export type Context = {
   get(plan: Plan): Slot;
   wake(at: number): void;
   flush(at: number): void;
-  bad(key: string, why: string, notify?: (why: string) => void): void;
+  bad(key: string, why: string): void;
 };
 
 export abstract class Slot {

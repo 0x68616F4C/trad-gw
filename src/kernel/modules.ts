@@ -86,13 +86,15 @@ export function openModules({ store, net, approve, now }: Options) {
       if (!ok) error(name, say);
     }
     src.follow = (feed, on) => {
+      let invalid = 0;
       const sub = follow(feed, {
         ...on,
         bad(why) {
-          error(name, why);
+          if (++invalid === 10) error(name, feed.output + " 连续丢弃 10 条异常行情，请让 AI 检查模块：" + why);
           on.bad(why);
         },
         items(items) {
+          invalid = 0;
           on.items(items);
           if (!needed.size) return;
           const what = feed.output + " 前后对不对得上";

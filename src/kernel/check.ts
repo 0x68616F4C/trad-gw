@@ -143,7 +143,7 @@ async function sample(src: Source, feed: Feed, k: Kind, tape: Tape, o: Options) 
   const rows: Item[] = [];
   const width = spanOf(k, feed.params);
   const timeout = setTimeout(done.resolve, 30000);
-  const abort = () => done.reject(Error("检查已关闭"));
+  const abort = () => done.reject(Error("检查已中止，请重开网关并用 draft 核实结果"));
   o.signal.addEventListener("abort", abort);
   const live = src.version.manifest.gives[feed.output]!.live;
   const target = typeof live === "object" && live.every >= 15000 ? 1 : 3;
@@ -287,7 +287,7 @@ async function checkOutput(o: Options, src: Source, box: Box, output: string, ta
     const tape: Tape = { packets: [], bytes: 0, seen: false };
     tapes.set(output, tape);
     const live = await sample(src, feed, k, tape, o);
-    if (tape.bytes === Infinity) throw Error("录制超过 8 百万字符或 1000 条，请缩小订阅范围");
+    if (tape.bytes === Infinity) throw Error("录制超过 800 万字符或 1000 条，请缩小订阅范围");
     await replay(box, tape.packets, output);
     if (live.length) pass(`收到 ${live.length} 条实时数据`);
     else pass("30 秒内没有收到行情，没查到", null);
@@ -299,7 +299,7 @@ async function checkOutput(o: Options, src: Source, box: Box, output: string, ta
       else pass("收盘后 2 分钟内历史暂缺，等下次收盘再核对", null);
     }
   } catch (e) {
-    checks.push({ what, ok: false, say: String(e).slice(0, 2500) });
+    checks.push({ what, ok: false, say: String(e).replace(/^(Error: )+/, "").slice(0, 2500) });
   } finally {
     tapes.delete(output);
   }
@@ -376,7 +376,7 @@ return m;`);
     o.signal.throwIfAborted();
     report.ok = report.checks.every(c => c.ok !== false);
   } catch (e) {
-    report.checks.push({ what, ok: false, say: String(e).slice(0, 2500) });
+    report.checks.push({ what, ok: false, say: String(e).replace(/^(Error: )+/, "").slice(0, 2500) });
   } finally {
     o.signal.removeEventListener("abort", close);
     await Promise.all([src?.close(), box?.close()]);

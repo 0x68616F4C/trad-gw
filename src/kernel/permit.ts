@@ -39,7 +39,7 @@ export function proposals(store: Store, approve: Approver) {
       const hosts = [...new Set(p.hosts.map(host))];
       if (hosts.length > 5) return { ok: false, say: "每次最多 5 个，请分开申请" };
       const { name: module, title, why } = p;
-      const ready = { ok: true, say: "已经可以去了" };
+      const ready = { ok: true, say: "这些网站已经获批，可以提交模块" };
       const missing = () => {
         const allowed = new Set(store.permits(module).map((p) => p.host));
         return hosts.filter((h) => !allowed.has(h));
