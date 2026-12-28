@@ -30,7 +30,9 @@ export function facts(db: Database, now: () => number) {
   const insert = db.query("INSERT INTO fact(feed,at,id,ver,known,got,v) VALUES(?,?,?,?,?,?,?)");
   const add = db.transaction((feed: Feed, by: number, items: Item[]) => {
     const key = ensure(feed);
-    const got = now();
+    // 回拨不能让后来写入的修订出现在更早的回看里。
+    const latest = db.query<{got:number},[]>("SELECT got FROM fact ORDER BY seq DESC LIMIT 1").get();
+    const got = Math.max(now(),latest?.got ?? -Infinity);
     let count = 0;
     for (const item of items) {
       if (item.final === false) continue;
@@ -73,18 +75,27 @@ export function facts(db: Database, now: () => number) {
 
   const cover = db.transaction((feed: Feed, by: number, [a,b]: Span) => {
     if (!(a < b)) throw new Error("请让收过的起点早于终点");
-    db.query("INSERT INTO cover VALUES(?,?,?,?)").run(ensure(feed),by,a,b);
+    const id = ensure(feed);
+    const hit = db.query<{lo:number|null;hi:number|null},number[]>(`
+      SELECT min(start) lo,max(end) hi FROM cover
+      WHERE feed=? AND ver=? AND end>=? AND start<=?`).get(id,by,a,b)!;
+    if (hit.lo !== null && hit.hi !== null) {
+      db.query("DELETE FROM cover WHERE feed=? AND ver=? AND end>=? AND start<=?").run(id,by,a,b);
+      a = Math.min(a,hit.lo);
+      b = Math.max(b,hit.hi);
+    }
+    db.query("INSERT INTO cover VALUES(?,?,?,?)").run(id,by,a,b);
   }).immediate;
-  function covers(feed: Feed): Span[] {
-    const rows = db.query<{start:number;end:number},[string,string]>(`
+  function ranges(feed: Feed,a: number,b: number): Span[] {
+    const rows = db.query<{start:number;end:number},[string,string,number,number]>(`
       SELECT start,end FROM cover WHERE feed=(SELECT id FROM feed WHERE key=?) AND ${visible}
-      ORDER BY start,end`).all(feedKey(feed),feed.module);
+      AND end>? AND start<? ORDER BY start,end`).all(feedKey(feed),feed.module,a,b);
     return merge(rows.map(r => [r.start,r.end]));
   }
+  function covers(feed: Feed) { return ranges(feed,-Infinity,Infinity); }
   function gaps(feed: Feed,[a,b]: Span): Span[] {
     const out: Span[] = [];
-    for (const [lo,hi] of covers(feed)) {
-      if (lo >= b) break;
+    for (const [lo,hi] of ranges(feed,a,b)) {
       if (a < lo) out.push([a,lo]);
       a = Math.max(a,hi);
     }

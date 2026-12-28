@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, spyOn } from "bun:test";
 import { openFake } from "../../test/fake/index.ts";
 import { openNet, type Gate, type Joined } from "./index.ts";
 
@@ -17,14 +17,19 @@ function start() {
   const fake = openFake({ every: 10 });
   let time = Date.now();
   const net = openNet({ now: () => time, dial: () => fake.origin });
-  cleanup.push(fake.close, net.close);
+  const timers = spyOn(globalThis,"setInterval");
+  cleanup.push(fake.close, net.close, () => timers.mockRestore());
   const up: number[] = [], down: number[] = [], texts: string[] = [];
   const on = {
     up(_: string, epoch: number) { up.push(epoch) },
     down(_: string, why: string, retry: number) { down.push(retry - time) },
     text(_: string, epoch: number, text: string) { texts.push(text) }
   };
-  return { fake, net, up, down, on, texts, advance(ms: number) { time += ms } };
+  return { fake, net, up, down, on, texts, advance(ms: number) {
+    time += ms;
+    // 推进模拟时钟时同时唤醒连接层，长退避不用按真实秒数等待。
+    for (const [fn,period] of timers.mock.calls) if (period === 1000) fn();
+  } };
 }
 async function until(ok: () => boolean) {
   for (let i = 0; i < 200; i++) {
@@ -167,4 +172,67 @@ test("相同订阅有两个使用者，先走的不能退掉另一份", async ()
   await Bun.sleep(60);
   expect(fake.symbols).toEqual(["A"]);
   expect(texts.length).toBeGreaterThan(2);
+});
+
+test("握手期间撤销批准，不发送订阅", async () => {
+  const { net, fake, on, up } = start();
+  fake.delay(80);
+  const allowed = new Set([host]);
+  net.join({...gate(),allowed},say("A"),on);
+  await until(() => fake.requests.length === 1);
+  allowed.clear();
+  await until(() => fake.opens === 1);
+  await Bun.sleep(50);
+  expect(fake.symbols).toEqual([]);
+  expect(up).toEqual([]);
+});
+
+test("时钟回拨后，空闲连接仍按期关闭", async () => {
+  const { net, fake, on, advance } = start();
+  const sub = net.join(gate(),say("A"),on);
+  await until(() => fake.symbols.length === 1);
+  sub.leave();
+  advance(-3600000);
+  await Bun.sleep(150);
+  advance(5000);
+  await until(() => !fake.connected);
+});
+
+test("地址规范化只放行已经声明和批准的目标", async () => {
+  const { net, fake, on } = start();
+  for (const name of ["market.test.","//@market.test","@market.test","other.test@market.test","market.test@other.test",
+    "market.test\\@other.test","mar\nket.test","market.test%2fother.test","xn--bcher-kva.test","bücher.test"]) {
+    await expect(net.http(gate(),{url:"https://"+name+"/bars"})).rejects.toThrow();
+    expect(() => net.join(gate(),{url:"wss://"+name+"/ws"},on)).toThrow();
+  }
+  await expect(net.http(gate(),{url:"https://market.test/data/%2f..%2fsecret"})).rejects.toThrow();
+  expect(fake.requests).toHaveLength(0);
+  await net.http(gate(),{url:"HTTPS://MARKET.TEST:443/bars"});
+  expect(fake.requests).toHaveLength(1);
+});
+
+test("断线回调中关闭连接层，不能再通知已经移除的订阅", async () => {
+  const { net, fake, on, down } = start();
+  let closed = false;
+  net.join(gate(),say("A"),{...on,down() { net.close(); closed = true }});
+  net.join(gate(),say("B"),on);
+  await until(() => fake.symbols.length === 2);
+  fake.disconnect();
+  await until(() => closed);
+  expect(down).toEqual([]);
+});
+
+test("两人共享同一订阅，断线重连只发一次订阅", async () => {
+  const { net, fake, on, down, texts, advance } = start();
+  fake.speed(0);
+  net.join(gate(),say("A"),on);
+  net.join(gate(),say("A"),on);
+  await until(() => texts.length > 0);
+  fake.disconnect();
+  await until(() => down.length === 2);
+  advance(1000);
+  await until(() => texts.length >= 2);
+  await Bun.sleep(50);
+  expect(texts).toHaveLength(2);
+  expect(fake.opens).toBe(2);
 });

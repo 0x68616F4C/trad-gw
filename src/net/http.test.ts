@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from "bun:test";
+import { test, expect, afterEach, jest } from "bun:test";
 import { openFake } from "../../test/fake/index.ts";
 import { openNet } from "./index.ts";
 
@@ -46,17 +46,15 @@ test("429 等完整一秒，同站排队，另一站先完成", async () => {
   expect(log[3]!.at-log[2]!.at).toBeGreaterThanOrEqual(118);
 });
 
-test("慢响应结束前同站不并发，排队期间撤销批准", async () => {
+test("并发放行前重新核对排队期间撤销的批准", async () => {
   const { net, fake, log } = setup();
   fake.delay(250);
   const allowed = new Set(gate.allowed);
   const first = net.http(gate,one);
   const second = net.http({...gate,allowed},one);
-  await Bun.sleep(170);
-  expect(log.length).toBe(1);
   allowed.clear();
-  await first;
   await expect(second).rejects.toThrow("批准");
+  await first;
   expect(log.length).toBe(1);
 });
 
@@ -70,16 +68,55 @@ test("418 只重试三次；大响应中断", async () => {
 });
 
 test("20 秒超时，关闭会同时打断在途请求和排队", async () => {
-  let time = Date.now();
-  const { net, fake, log } = setup(() => time);
+  const { net, fake, log } = setup();
   fake.delay(60000);
-  const first = net.http(gate,one);
-  while (!log.length) await Bun.sleep(5);
-  time += 20000;
-  await expect(first).rejects.toThrow("20 秒");
+  jest.useFakeTimers();
+  try {
+    const first = net.http(gate,one);
+    jest.advanceTimersByTime(20000);
+    await expect(first).rejects.toThrow("20 秒");
+  } finally { jest.useRealTimers() }
+  const before = log.length;
   const pending = Promise.allSettled([net.http(gate,two),net.http(gate,two)]);
-  while (log.length < 2) await Bun.sleep(5);
+  while (log.length === before) await Bun.sleep(5);
   net.close();
   expect((await pending).map(r => r.status)).toEqual(["rejected","rejected"]);
   await expect(net.http(gate,one)).rejects.toThrow("关闭");
+});
+
+test("回拨一小时不让后续请求多等一小时", async () => {
+  let time = Date.now();
+  const { net, log } = setup(() => time);
+  await net.http(gate,one);
+  time -= 3600000;
+  const second = net.http(gate,one).catch(() => null);
+  await Bun.sleep(350);
+  expect(log).toHaveLength(2);
+  expect(log[1]!.at-log[0]!.at).toBeGreaterThanOrEqual(118);
+  expect(await second).not.toBeNull();
+});
+
+test("同站八个慢请求最多四个并发，起步相隔至少 120 毫秒", async () => {
+  const { net, fake, log } = setup();
+  fake.delay(800);
+  const jobs = Promise.allSettled(Array.from({length:8},()=>net.http(gate,one)));
+  await Bun.sleep(630);
+  expect(log).toHaveLength(4);
+  expect((await jobs).every(x=>x.status==="fulfilled")).toBeTrue();
+  expect(log).toHaveLength(8);
+  for (let i=1;i<8;i++) expect(log[i]!.at-log[i-1]!.at).toBeGreaterThanOrEqual(118);
+  expect(log[4]!.at-log[0]!.at).toBeGreaterThanOrEqual(795);
+});
+
+test("已有并发时 429 让全站等，其他模块也不能抢跑", async () => {
+  const { net, fake, log } = setup();
+  fake.delay(180);
+  fake.reply(429,"0.4");
+  const jobs = Promise.all([net.http(gate,one),net.http(gate,one),
+    net.http({...gate,module:"other"},one)]);
+  await jobs;
+  expect(log).toHaveLength(4);
+  expect(log[1]!.at-log[0]!.at).toBeLessThan(180);
+  expect(log[2]!.at-log[0]!.at).toBeGreaterThanOrEqual(578);
+  expect(log[3]!.at-log[2]!.at).toBeGreaterThanOrEqual(118);
 });

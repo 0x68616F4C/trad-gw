@@ -10,11 +10,14 @@ export function check(gate: Gate, raw: string, socket: boolean) {
     throw Error("请填写完整网址，去掉空白、反斜线和片段");
   const url = new URL(raw);
   const host = url.hostname;
+  const authority = raw.split("/",3)[2];
   if (url.protocol !== scheme || url.port || !raw.toLowerCase().startsWith(scheme + "//") ||
-      url.username || url.password || raw.split("/")[2]?.includes("@"))
+      url.username || url.password || !authority || authority.includes("@"))
     throw Error(`请使用不带账号密码的 ${scheme}// 地址，端口只能是 443`);
   if (!host.includes(".") || isIP(host) || host.startsWith("[") || host.endsWith(".") || host.endsWith(".localhost"))
     throw Error("请使用完整域名，不能用 IP、localhost 或末尾的点");
+  if (!socket && /%(?:2f|5c)/i.test(url.pathname))
+    throw Error("请直接使用路径分隔符，不要编码斜线或反斜线");
   const path = host + url.pathname;
   const listed = socket ? gate.goes.socket.includes(host) : gate.goes.http.some(rule =>
     rule.endsWith("*") && rule.includes("/") ? path.startsWith(rule.slice(0,-1)) : path === rule);

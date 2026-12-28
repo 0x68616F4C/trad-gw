@@ -26,6 +26,7 @@ type Job = {
   op: string;
   rows?: number;
   timer: ReturnType<typeof setTimeout>;
+  deadline?: ReturnType<typeof setTimeout>;
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
   requests: number;
@@ -56,6 +57,7 @@ export async function openBox(o: Options): Promise<Box> {
     clearTimeout(timer);
     for (const job of jobs.values()) {
       clearTimeout(job.timer);
+      clearTimeout(job.deadline);
       job.reject(Error(why));
     }
     jobs.clear();
@@ -72,7 +74,12 @@ export async function openBox(o: Options): Promise<Box> {
     }
   }
 
+  function budget(op: string) {
+    return setTimeout(() => stop(op + " 超时，请把连续计算缩短到 5 秒内"), 5000);
+  }
+
   async function http(id: string, job: Job, req: HttpAsk) {
+    clearTimeout(job.timer);
     job.waiting = true;
     let reply: unknown;
     try {
@@ -85,6 +92,7 @@ export async function openBox(o: Options): Promise<Box> {
       reply = { error: e instanceof Error ? e.message : String(e) };
     }
     if (!jobs.has(id)) return;
+    job.timer = budget(job.op);
     job.waiting = false;
     await send({ id, reply });
   }
@@ -114,6 +122,7 @@ export async function openBox(o: Options): Promise<Box> {
       job.resolve(x.result);
     } else throw Error("请检查回答类型和长度");
     clearTimeout(job.timer);
+    clearTimeout(job.deadline);
     jobs.delete(x.id);
     if (!jobs.size) watch();
   }
@@ -130,8 +139,10 @@ export async function openBox(o: Options): Promise<Box> {
     return new Promise<unknown>((resolve, reject) => {
       if (reason) throw Error(reason);
       const id = crypto.randomUUID();
-      const timer = setTimeout(() => stop(op + " 超时，请减少计算或检查未完成的等待"), op === "history" ? 60000 : 5000);
-      jobs.set(id, { op, rows, resolve, reject, timer, requests: 0, logs: 0, waiting: false });
+      const deadline = op === "history"
+        ? setTimeout(() => stop("history 超时，含 HTTP 等待最多 5 分钟，请缩小区间"), 300000)
+        : undefined;
+      jobs.set(id, { op, rows, resolve, reject, timer: budget(op), deadline, requests: 0, logs: 0, waiting: false });
       if (jobs.size === 1) watch();
       void send({ id, op, a });
     });

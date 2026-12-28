@@ -100,6 +100,7 @@ function result(value: unknown) {
   // 在批量 read 的单条边界就拒绝无效数值，防止被 JSON 转成 null。
   const text = JSON.stringify(copy, (key, v: unknown) => {
     if (key === "__proto__") throw Error("请换掉 __proto__ 字段");
+    if (v instanceof Number) v = v.valueOf();
     if (typeof v === "number" && !Number.isFinite(v)) throw Error("出现 NaN 或 Infinity，请检查输入和除数");
     return v;
   });

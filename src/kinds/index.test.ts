@@ -59,3 +59,10 @@ test("收盘时间与 UTC 周一", () => {
   for (const at of [monday, monday+86400000])
     expect(checkItem(k, { period: "1w" }, { ...item, at, known: at+604800000 }) === null).toBe(at === monday);
 });
+
+test("同毫秒的成交编号必须能无损写入 UTF-8", () => {
+  const trade = kind("trade@1")!;
+  const check = (id: string) => checkItem(trade,{}, {id,at:1,known:1,v:cases.trade});
+  expect(check("🐟")).toBeNull();
+  for (const id of ["\ud800","\ud801"]) expect(check(id)).toBeTruthy();
+});

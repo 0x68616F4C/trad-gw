@@ -79,7 +79,7 @@ export function checkItem(k: Kind, params: Params, item: unknown): string | null
     if (!["at","known","v","final"].includes(key) && !(multi && key === "id")) return `请移除多余字段 ${key}`;
   }
   const { at, known, final, id, v } = item;
-  if (multi && (typeof id !== "string" || !id.trim())) return "id 请填非空编号字符串";
+  if (multi && (typeof id !== "string" || !id.trim() || !id.isWellFormed())) return "id 请填非空且能用 UTF-8 表示的编号字符串";
   if ("final" in item && typeof final !== "boolean") return "final 请填布尔值";
   if (typeof at !== "number" || !Number.isSafeInteger(at)) return "at 请用整数毫秒";
   if (typeof known !== "number" || !Number.isSafeInteger(known) || known < at) return "known 请用不早于 at 的整数毫秒";

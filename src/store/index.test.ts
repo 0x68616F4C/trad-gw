@@ -63,3 +63,15 @@ test("乱序、同毫秒多笔、半开区间、末尾条数、整批回滚", ()
     expect(s.read(feed,[4,6])).toEqual([]);
   } finally { s.close(); }
 });
+
+test("时钟回拨后的修订不能出现在首次收到之前", () => {
+  let now = 20;
+  const s = openStore(":memory:", () => now);
+  try {
+    s.add(feed,1,[row(1)]);
+    now = 10;
+    s.add(feed,1,[row(1,9)]);
+    expect(s.read(feed,span,{knownBy:15})).toEqual([]);
+    expect(s.read(feed,span)).toEqual([row(1,9)]);
+  } finally { s.close() }
+});

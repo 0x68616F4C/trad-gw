@@ -57,6 +57,8 @@ export function openFake({ seed = 1, every = 100, now = Date.now } = {}) {
     async fetch(req, server) {
       requests.push({ at: Date.now(), url: req.url, method: req.method });
       const reply = replies.shift();
+      // 模拟慢响应时让网关决定何时超时，避免服务端默认 10 秒先断开。
+      if (lag) server.timeout(req,0);
       if (lag) await new Promise<void>(resolve => {
         const finish = () => { clearTimeout(timer); waits.delete(finish); resolve() };
         const timer = setTimeout(finish, lag);

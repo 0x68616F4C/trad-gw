@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { check, target, type Gate, type Options } from "./gate.ts";
 
 export type HttpAsk = { url: string; method?: "GET" | "POST"; headers?: Record<string,string>; body?: string };
@@ -31,54 +30,82 @@ async function read(response: Response) {
   return body + decoder.decode();
 }
 
-type Queue = { tail: Promise<void>; next: number };
+type Task = { run(): Promise<void>; reject(error: unknown): void };
+type Queue = { pending: Task[]; active: number; next: number; timer?: ReturnType<typeof setTimeout> };
 
 export function requests({ dial, now = Date.now }: Options) {
   const queues = new Map<string, Queue>();
   const stop = new AbortController();
 
+  function pump(queue: Queue) {
+    if (!queue.pending.length || queue.active >= 4 || queue.timer) return;
+    const wait = queue.next - performance.now();
+    if (wait > 0) {
+      queue.timer = setTimeout(() => {
+        queue.timer = undefined;
+        pump(queue);
+      }, Math.min(Math.ceil(wait), 2147483647));
+      return;
+    }
+    const task = queue.pending.shift()!;
+    queue.active++;
+    queue.next = performance.now() + 120;
+    void task.run().catch(task.reject).finally(() => {
+      queue.active--;
+      pump(queue);
+    });
+    pump(queue);
+  }
+
   async function http(gate: Gate, ask: HttpAsk): Promise<HttpReply> {
     const url = check(gate, ask?.url, false);
     const init = prepare(ask);
-    const queue = queues.get(url.hostname) ?? { tail: Promise.resolve(), next: 0 };
+    const queue: Queue = queues.get(url.hostname) ?? { pending: [], active: 0, next: 0 };
     queues.set(url.hostname, queue);
-    const job = queue.tail.then(async () => {
-      for (let attempt = 0; ; attempt++) {
-        while (queue.next > now()) {
-          await sleep(Math.min(queue.next - now(), 1000), undefined, { signal: stop.signal });
-        }
-        stop.signal.throwIfAborted();
-        check(gate, url.href, false);
-        const start = now();
-        queue.next = start + 120;
-        const limit = new AbortController();
-        const timeout = setInterval(() => {
-          if (now() - start >= 20000) limit.abort(Error("请求超过 20 秒，请稍后再试"));
-        }, 100);
-        const signal = AbortSignal.any([stop.signal, limit.signal]);
-        try {
-          const response = await fetch(target(url, dial), { ...init, redirect: "manual", signal });
-          const { status, headers } = response;
-          if (status >= 300 && status < 400)
-            throw Error(`拒绝跳转到 ${headers.get("location") ?? "未知地址"}，请在清单中使用最终地址`);
-          if (status === 429 || status === 418) {
-            const value = headers.get("retry-after");
-            const until = value && /^\d+(\.\d+)?$/.test(value) ? now() + Number(value) * 1000 : Date.parse(value ?? "");
-            queue.next = Math.max(queue.next, Number.isFinite(until) ? until : now() + 1000);
-            if (attempt < 3) continue;
+    const { promise, resolve, reject } = Promise.withResolvers<HttpReply>();
+    let retries = 0;
+    async function run() {
+      stop.signal.throwIfAborted();
+      check(gate, url.href, false);
+      const limit = new AbortController();
+      const timeout = setTimeout(() => limit.abort(Error("请求超过 20 秒，请稍后再试")), 20000);
+      const signal = AbortSignal.any([stop.signal, limit.signal]);
+      try {
+        const response = await fetch(target(url, dial), { ...init, redirect: "manual", signal });
+        signal.throwIfAborted();
+        const { status, headers } = response;
+        if (status >= 300 && status < 400)
+          throw Error(`拒绝跳转到 ${headers.get("location") ?? "未知地址"}，请在清单中使用最终地址`);
+        if (status === 429 || status === 418) {
+          const value = headers.get("retry-after");
+          const wait = value && /^\d+(\.\d+)?$/.test(value) ? Number(value) * 1000 : Date.parse(value ?? "") - now();
+          queue.next = Math.max(queue.next, performance.now() + (Number.isFinite(wait) ? wait : 1000));
+          if (retries++ < 3) {
+            queue.pending.unshift({run,reject});
+            return;
           }
-          return { status, body: await read(response) };
-        } catch (error) {
-          signal.throwIfAborted();
-          throw error;
-        } finally {
-          clearInterval(timeout);
-          limit.abort();
         }
+        resolve({ status, body: await read(response) });
+      } catch (error) {
+        signal.throwIfAborted();
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+        limit.abort();
       }
-    });
-    queue.tail = job.then(() => {}, () => {});
-    return job;
+    }
+    queue.pending.push({run,reject});
+    pump(queue);
+    return promise;
   }
-  return { http, close() { stop.abort(Error("连接层已关闭，请重新打开")) } };
+  function close() {
+    stop.abort(Error("连接层已关闭，请重新打开"));
+    for (const queue of queues.values()) {
+      clearTimeout(queue.timer);
+      for (const task of queue.pending) task.reject(stop.signal.reason);
+      queue.pending.length = 0;
+    }
+    queues.clear();
+  }
+  return { http, close };
 }

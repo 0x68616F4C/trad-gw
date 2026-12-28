@@ -14,7 +14,7 @@ test("握手、重试、HTTP 等待期间关闭后，子进程自己退出", asy
     const jobs = Promise.allSettled([net.http(gate,ask),net.http(gate,ask)]);
     const retry = openNet({dial: () => { throw Error("模拟拨号失败") }});
     retry.join(gate,{url:"wss://a.test/retry"},on);
-    await Bun.sleep(150);
+    await Bun.sleep(60);
     retry.close();
     net.close();
     net.close();

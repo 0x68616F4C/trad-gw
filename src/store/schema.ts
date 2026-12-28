@@ -10,8 +10,12 @@ CREATE TABLE IF NOT EXISTS fact(
 );
 CREATE INDEX IF NOT EXISTS lookup ON fact(feed,at DESC,id DESC,ver DESC,seq DESC);
 CREATE TABLE IF NOT EXISTS cover(feed INTEGER, ver INTEGER, start INTEGER, end INTEGER);
-CREATE INDEX IF NOT EXISTS ranges ON cover(feed,start,end);
+CREATE INDEX IF NOT EXISTS by_end ON cover(feed,end,start,ver);
+CREATE INDEX IF NOT EXISTS by_version ON cover(feed,ver,end,start);
 CREATE TABLE IF NOT EXISTS module(seq INTEGER PRIMARY KEY, name TEXT, active INTEGER);
+CREATE TABLE IF NOT EXISTS module_state(
+  name TEXT PRIMARY KEY, stopped INTEGER NOT NULL DEFAULT 0, errors TEXT NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS version(
   name TEXT, ver INTEGER, manifest TEXT, code TEXT, author TEXT, checks TEXT, at INTEGER,
   PRIMARY KEY(name,ver)

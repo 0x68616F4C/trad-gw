@@ -6,12 +6,17 @@ export type On = {
   up(line: string, epoch: number): void;
   down(line: string, why: string, retryAt: number): void;
 };
-export type Joined = { again(): void; leave(): void };
+export type Joined = { again(): void; leave(immediate?: boolean): void };
 type Sub = { gate: Gate; say: Say; on: On };
 
 export function lines({ dial, now = Date.now }: Options) {
   const pool = new Map<string, ReturnType<typeof create>>();
   let serial = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  function sweep() {
+    const time = now();
+    for (const line of pool.values()) line.checkTime(time);
+  }
 
   function create(key: string) {
     const line = String(++serial);
@@ -30,8 +35,11 @@ export function lines({ dial, now = Date.now }: Options) {
       old?.terminate();
     }
     function close() {
-      clearInterval(timer);
       pool.delete(key);
+      if (!pool.size) {
+        clearInterval(timer);
+        timer = undefined;
+      }
       subs.clear();
       drop();
     }
@@ -39,10 +47,14 @@ export function lines({ dial, now = Date.now }: Options) {
       drop();
       retry = now() + delay;
       delay = Math.min(delay * 2, 30000);
-      for (const sub of [...subs]) sub.on.down(line, why, retry);
+      for (const sub of [...subs]) if (subs.has(sub)) sub.on.down(line, why, retry);
     }
     function send(text?: string) {
       if (text !== undefined && ready()) ws!.send(text);
+    }
+    function permitted({ gate, say }: Sub) {
+      try { check(gate,say.url,true); return true }
+      catch (error) { fail(String(error)); return false }
     }
     function subscribe({ say, on }: Sub) {
       if (say.join !== undefined && !sent.has(say.join)) {
@@ -69,6 +81,7 @@ export function lines({ dial, now = Date.now }: Options) {
         delay = 1000;
         for (const sub of [...subs]) {
           if (!subs.has(sub)) continue;
+          if (!permitted(sub)) return;
           subscribe(sub);
         }
       };
@@ -83,9 +96,13 @@ export function lines({ dial, now = Date.now }: Options) {
       sock.onerror = () => { if (ws === sock) fail("连接失败，请检查地址和网络") };
       sock.onclose = e => { if (ws === sock) fail(`连接已断开（${e.code}），将自动重试`) };
     }
-    const timer = setInterval(() => {
-      const time = now(), jump = time - tick;
+    function checkTime(time: number) {
+      const jump = time - tick;
       tick = time;
+      if (jump < 0) {
+        idle += jump;
+        if (!ws) retry += jump;
+      }
       if (!subs.size) {
         if (time >= idle) close();
       } else if (!ws) {
@@ -94,11 +111,12 @@ export function lines({ dial, now = Date.now }: Options) {
       else if (time - last >= 45000) fail("45 秒未收到消息，将重新连接");
       else if (ready() && !pinged && time - last >= 20000) {
         pinged = true;
-        const ping = first()?.say.ping;
+        if (!permitted(first()!)) return;
+        const ping = first()!.say.ping;
         if (ping) send(ping);
         else ws.ping();
       }
-    }, 100);
+    }
 
     function add(sub: Sub): Joined {
       subs.add(sub);
@@ -106,13 +124,14 @@ export function lines({ dial, now = Date.now }: Options) {
       if (ready()) subscribe(sub);
       else if (!ws && now() >= retry) connect();
       return {
-        leave() {
+        leave(immediate = false) {
           if (!subs.delete(sub)) return;
           if (![...subs].some(other => other.say.join === sub.say.join)) {
             if (sub.say.join !== undefined) sent.delete(sub.say.join);
-            send(sub.say.leave);
+            if (ready() && permitted(sub)) send(sub.say.leave);
           }
-          if (!subs.size) idle = now() + 5000;
+          if (!subs.size && immediate) close();
+          else if (!subs.size) idle = now() + 5000;
         },
         again() {
           if (!subs.has(sub)) return;
@@ -122,7 +141,7 @@ export function lines({ dial, now = Date.now }: Options) {
         }
       };
     }
-    return { add, close };
+    return { add, close, checkTime };
   }
 
   function join(gate: Gate, say: Say, on: On) {
@@ -131,6 +150,7 @@ export function lines({ dial, now = Date.now }: Options) {
       if (value !== undefined && typeof value !== "string") throw Error("请用文字订阅、退订和发送心跳");
     const key = JSON.stringify([gate.module, url.href]);
     if (!pool.has(key)) pool.set(key, create(key));
+    timer ??= setInterval(sweep,1000);
     return pool.get(key)!.add({ gate, say: { ...say }, on });
   }
   return { join, close() { for (const line of pool.values()) line.close() } };
