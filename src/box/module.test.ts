@@ -55,3 +55,20 @@ test("翻页等待期间仍能处理实时消息，时间各自独立", async ()
     expect(await result).toBe(90);
   } finally { await box.close() }
 });
+
+test("forget 与 read 顺序执行，只清指定连接的记忆", async () => {
+  const box = await run("return {read(t,m){return [m.n=(m.n||0)+1]}}");
+  try {
+    const read = (line: string) => box.read({ line, epoch: 1, texts: ["x"], now: 1 });
+    await read("b");
+    const first = read("a");
+    const drop = box.forget("a");
+    const next = read("a");
+    expect(await first).toEqual([[1]]);
+    expect(drop).toBeUndefined();
+    expect(await next).toEqual([[1]]);
+    expect(await read("b")).toEqual([[2]]);
+  } finally {
+    await box.close();
+  }
+});

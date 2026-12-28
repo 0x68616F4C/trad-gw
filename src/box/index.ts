@@ -16,6 +16,7 @@ export type Box = {
   load(code: string): Promise<void>;
   history(a: Live & { from: number; to: number; now: number }): Promise<unknown>;
   live(a: Live): Promise<unknown>;
+  forget(line: string): void;
   read(a: Read): Promise<unknown[]>;
   calc(a: { inputs: Record<string, Item[]>; params: Params; now: number }): Promise<unknown>;
   close(): Promise<void>;
@@ -152,6 +153,7 @@ export async function openBox(o: Options): Promise<Box> {
     async load(code) { await call("load", code) },
     history: a => call("history", a),
     live: a => call("live", a),
+    forget(line) { void send({ forget: line }) },
     read: a => call("read", a, a.texts.length) as Promise<unknown[]>,
     calc: a => call("calc", a),
     async close() { stop("沙箱已被关闭"); await gone },

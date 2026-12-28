@@ -1,0 +1,292 @@
+import { feedKey, type Feed, type Item, type Manifest, type Span } from "../base/index";
+import { openBox, type Box } from "../box/index";
+import { spanOf } from "../kinds/index";
+import type { Net, Say } from "../net/index";
+import { listener } from "./issues";
+import { messages, record, rules, valid, type Watch, type Listener } from "./messages";
+export { confirmPast } from "./history";
+export type Version = { module: string; n: number; manifest: Manifest; code: string };
+type Options = { version: Version; allowed: ReadonlySet<string>; net: Net; now(): number };
+export type Source = ReturnType<typeof openSource>;
+
+function checkSay(x: unknown): x is Say {
+  return (
+    record(x) &&
+    typeof x.url === "string" &&
+    Object.keys(x).every((k) => ["url", "join", "leave", "ping"].includes(k) && typeof x[k] === "string")
+  );
+}
+// 只有注入可拨快的钟时，才提前复查尚未到的期限。
+export function alarm(now: () => number, run: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let due = Infinity;
+  function cancel() {
+    clearTimeout(timer);
+    due = Infinity;
+  }
+  function at(time: number) {
+    if (time >= due) return;
+    cancel();
+    due = time;
+    const ms = Math.min(now === Date.now ? 2147483647 : 75, Math.max(0, time - now()));
+    timer = setTimeout(() => {
+      due = Infinity;
+      run();
+    }, ms);
+    timer.unref();
+  }
+  return { at, cancel };
+}
+
+export function openSource({ version, allowed, net, now }: Options) {
+  const { module, manifest, n, code } = version;
+  // 换版时两个沙箱的 mem 互相独立，各自需要一次 read。
+  const gate = { module: module + "@" + n, allowed, goes: manifest.goes ?? { http: [], socket: [] } };
+  const watches = new Set<Watch>();
+  let box: Box | undefined;
+  let loading: Promise<Box> | undefined;
+  let closed = false;
+  let jobs = 0;
+  let idle = now();
+  let retireWhenFree = false;
+  let death = Promise.withResolvers<string>();
+  let died = false;
+  const host = import.meta.dir + "/../box/host.ts";
+
+  async function launch() {
+    if (died) {
+      death = Promise.withResolvers<string>();
+      died = false;
+    }
+    const built = Bun.main.startsWith("/$bunfs/");
+    const child = await openBox({
+      exec: [process.execPath, built ? "module" : host],
+      reads: built ? [] : [host],
+      http: (ask) => net.http(gate, ask)
+    });
+    if (closed) {
+      await child.close();
+      throw Error("模块已关闭，请重新启用");
+    }
+    box = child;
+    child.gone.then((reason) => {
+      if (box !== child) return;
+      box = loading = undefined;
+      death.resolve(reason);
+      died = true;
+      for (const w of watches) {
+        w.joined?.leave();
+        w.joined = undefined;
+        w.line = undefined;
+        w.next = now() + 1000;
+        wake.at(w.next);
+        w.on.down(reason, w.next);
+      }
+    });
+    try {
+      await child.load(code);
+      return child;
+    } catch (e) {
+      await child.close();
+      throw e;
+    }
+  }
+
+  async function run<T>(call: (b: Box) => Promise<T>) {
+    if (closed) throw Error("模块已关闭，请重新启用");
+    jobs++;
+    try {
+      loading ??= launch().catch((e) => {
+        loading = undefined;
+        throw e;
+      });
+      return await call(await loading);
+    } finally {
+      jobs--;
+      if (!jobs && !watches.size && !closed) rest(retireWhenFree);
+    }
+  }
+
+  function spec(feed: Feed) {
+    if (feed.module !== module || !Object.hasOwn(manifest.gives, feed.output))
+      throw Error(`请检查 ${module} 的产出名 ${feed.output}`);
+    const out = manifest.gives[feed.output]!;
+    if (!rules.get(out.kind)) throw Error(`请在清单中换掉未知种类 ${out.kind}`);
+    return out;
+  }
+
+  async function past(feed: Feed, [from, to]: Span) {
+    spec(feed);
+    const rows = await run((b) => b.history({ output: feed.output, params: feed.params, from, to, now: now() }));
+    if (!Array.isArray(rows)) throw Error("请让 history 返回数组");
+    const items: Item[] = [];
+    const bad: string[] = [];
+    rows.forEach((row: unknown, i) => {
+      try {
+        const item = valid(row, feed, version);
+        if (item.at < from || item.at >= to) throw Error(`请只给 [${from}, ${to}) 内的数据`);
+        if (item.final !== false && item.known > now()) throw Error("尚未走完，请标 final:false");
+        items.push(item);
+      } catch (e) {
+        bad.push(`第 ${i + 1} 条：${e}`);
+      }
+    });
+    return { items, bad };
+  }
+
+  async function calc(feed: Feed, inputs: Record<string, Item[]>) {
+    spec(feed);
+    const rows = await run((b) => b.calc({ inputs, params: feed.params, now: now() }));
+    if (!Array.isArray(rows)) throw Error("请让 calc 返回数组");
+    // 同一时刻之前的输入才可能参与该点的计算，不能让模块自己把 known 写早。
+    const lists = Object.values(inputs);
+    const all = lists.length === 1 ? lists[0]! : lists.flat().sort((a, b) => a.at - b.at);
+    const result: Item[] = [];
+    let i = 0;
+    let known = -Infinity;
+    let partial = false;
+    const point = (r: unknown): r is Record<string, unknown> & { at: number } =>
+      record(r) && Number.isSafeInteger(r.at);
+    if (!rows.every(point)) throw Error("请给计算结果填写整数毫秒 at");
+    for (const row of rows.sort((a, b) => a.at - b.at)) {
+      while (i < all.length && all[i]!.at <= row.at) {
+        const x = all[i++]!;
+        known = Math.max(known, x.known);
+        partial ||= x.final === false;
+      }
+      if (!i) throw Error("请勿返回早于输入的计算结果");
+      const item: Record<string, unknown> = { ...row, known };
+      if (partial) item.final = false;
+      result.push(valid(item, feed, version));
+    }
+    return result;
+  }
+
+  const stream = messages(version, watches, now, run);
+
+  function detach(w: Watch) {
+    const line = w.line;
+    w.line = undefined;
+    if (!line || line === "poll") return;
+    for (const other of watches) if (other.line === line) return;
+    stream.forget(line);
+    // 不为清理启动新进程。退出中的沙箱已经丢弃了全部记忆。
+    box?.forget(line);
+  }
+
+  async function start(w: Watch) {
+    const { feed, on } = w;
+    const { live } = spec(feed);
+    w.busy = true;
+    w.next = Infinity;
+    try {
+      if (live === "socket") {
+        const say = await run((b) => b.live({ output: feed.output, params: feed.params }));
+        if (!watches.has(w)) return;
+        if (!checkSay(say)) throw Error("请让 live 返回 url 和文字订阅指令");
+        w.joined = net.join(gate, say, {
+          text: stream.text,
+          up(line, epoch) {
+            w.line = line;
+            w.epoch = epoch;
+            w.lost = false;
+            on.up();
+          },
+          down(_, why, retry) {
+            detach(w);
+            on.down(why, retry);
+          }
+        });
+        if (!watches.has(w)) w.joined.leave();
+      } else if (live) {
+        const end = now();
+        const width = spanOf(rules.get(spec(feed).kind)!, feed.params) ?? live.every;
+        const { items, bad } = await past(feed, [end - live.every - width, end + 1]);
+        if (!watches.has(w)) return;
+        if (!w.line) {
+          w.line = "poll";
+          on.up();
+        }
+        bad.forEach((s) => on.bad(s));
+        if (items.length) on.items(items);
+        w.next = end + live.every;
+      } else on.up();
+    } catch (e) {
+      if (!watches.has(w)) return;
+      w.line = undefined;
+      w.next = now() + 1000;
+      on.down(String(e), w.next);
+    } finally {
+      w.busy = false;
+      if (watches.has(w)) wake.at(w.next);
+    }
+  }
+
+  function follow(feed: Feed, on: Listener) {
+    if (closed) throw Error("模块已关闭，请重新启用");
+    spec(feed);
+    const w: Watch = { key: feedKey(feed), feed, on: listener(on), next: Infinity };
+    retireWhenFree = false;
+    watches.add(w);
+    void start(w);
+    return {
+      stop(immediate = false) {
+        if (!watches.delete(w)) return;
+        detach(w);
+        w.joined?.leave(immediate);
+        if (!watches.size) {
+          retireWhenFree = immediate;
+          if (!jobs) rest(immediate);
+        }
+      }
+    };
+  }
+
+  async function retire() {
+    const child = box;
+    box = loading = undefined;
+    await child?.close();
+  }
+  function rest(immediate: boolean) {
+    retireWhenFree = false;
+    if (!box) return;
+    if (immediate) void retire();
+    else {
+      idle = now() + 30000;
+      wake.at(idle);
+    }
+  }
+  const wake = alarm(now, () => {
+    for (const w of watches)
+      if (!w.busy) {
+        if (w.next <= now()) void start(w);
+        else wake.at(w.next);
+      }
+    if (box && !jobs && !watches.size) {
+      if (now() >= idle) void retire();
+      else wake.at(idle);
+    }
+  });
+
+  async function close() {
+    closed = true;
+    wake.cancel();
+    stream.clear();
+    for (const w of watches) w.joined?.leave(true);
+    watches.clear();
+    death.resolve("模块已关闭");
+    const pending = loading;
+    await retire();
+    await pending?.catch(() => {});
+  }
+  return {
+    version,
+    past,
+    follow,
+    calc,
+    close,
+    get gone() {
+      return death.promise;
+    }
+  };
+}

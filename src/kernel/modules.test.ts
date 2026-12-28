@@ -1,0 +1,279 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { openFake } from "../../test/fake/index";
+import type { Manifest } from "../base/index";
+import { openNet } from "../net/index";
+import { openStore } from "../store/index";
+import { openModules } from "./modules";
+
+const dir = import.meta.dir + "/../../test/fake/";
+const manifest: Manifest = await Bun.file(dir + "manifest.json").json();
+const code = await Bun.file(dir + "module.js").text();
+const calc: Manifest = await Bun.file(dir + "calc.json").json();
+const js = await Bun.file(dir + "calc.js").text();
+const feed = { module: "fake", output: "candles", params: { symbol: "A", period: "1m" } };
+for (const [key, out] of Object.entries(manifest.gives)) out.try = key === "candles" ? feed.params : { symbol: "A" };
+calc.gives.spread!.try = {};
+
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  while (cleanup.length) await cleanup.pop()!();
+});
+function setup() {
+  let time = 1700000012345;
+  const now = () => time;
+  const store = openStore(":memory:", now);
+  const fake = openFake({ now, every: 20 });
+  const net = openNet({ dial: () => fake.origin });
+  const options = { store, net, now, approve: async () => "yes" as const };
+  const m = openModules(options);
+  cleanup.push(async () => {
+    await m.close();
+    net.close();
+    store.close();
+    await fake.close();
+  });
+  return {
+    m,
+    store,
+    options,
+    fake,
+    now,
+    step(ms: number) {
+      time += ms;
+    },
+  };
+}
+async function until(test: () => boolean) {
+  for (let i = 0; i < 300; i++) {
+    if (test()) return;
+    await Bun.sleep(5);
+  }
+  throw Error("等待超时，请检查状态");
+}
+
+test("样本一次上线，真实 hub 接手，首根收盘核对，退回、停用和重开", async () => {
+  const { m, store, options, now, step } = setup();
+  const changed = spyOn(m.hub, "changed");
+  await m.propose("agent", { name: "fake", title: "行情", why: "测试", hosts: ["market.test"] });
+  const submit = () => m.submit("agent", { name: "fake", manifest, code });
+  const first = await submit();
+  expect(first.checks.filter((c) => c.ok === false)).toEqual([]);
+  expect(first.live).toBeTrue();
+  expect(changed).toHaveBeenCalledWith("fake");
+  expect(first.checks.some((c) => c.ok === null)).toBeTrue();
+  const result = await m.hub.query("reader", feed, [now() - 120000, now() + 1]);
+  expect(result.items.length).toBeGreaterThan(0);
+  await until(() => m.hub.list()[0]?.state.last === Math.floor(now() / 60000) * 60000);
+  step(60000);
+  await until(() => store.events().some((e) => e.action.includes("首次收盘核对通过")));
+  expect((await submit()).live).toBeTrue();
+  expect(m.source("fake")?.version.n).toBe(2);
+  m.rollback("user", "fake", 1);
+  expect(store.active("fake")).toBe(1);
+  expect(store.versions("fake")[1]?.hidden).toBeTrue();
+  expect(m.source("fake")?.version.n).toBe(1);
+  m.stop("user", "fake");
+  expect(m.source("fake")).toBeNull();
+  await m.close();
+  const next = openModules(options);
+  try {
+    expect(next.list()[0]?.live).toBeFalse();
+    next.start("user", "fake");
+    expect(next.source("fake")?.version.n).toBe(1);
+    expect(next.draft("fake")?.n).toBe(2);
+  } finally {
+    await next.close();
+  }
+});
+
+test("计算样本试算成功，错误新版不动当前版", async () => {
+  const { m, store } = setup();
+  const good = await m.submit("agent", { name: "spread", manifest: calc, code: js });
+  expect(good.live).toBeTrue();
+  const bad = await m.submit("agent", {
+    name: "spread",
+    manifest: calc,
+    code: "return {\ncalc(){\nthrow Error('不对')\n}}",
+  });
+  expect(bad.checks.at(-1)?.say).toContain("第 3 行");
+  expect(store.active("spread")).toBe(1);
+  expect(m.draft("spread")?.errors[0]).toContain("不对");
+});
+
+test("真实沙箱异常退出，超出五分钟的不计，连续三次自动停用", async () => {
+  const { m, step } = setup();
+  const spec = structuredClone(calc);
+  spec.gives.spread!.params = { mode: { type: "text", default: "ok" } };
+  const body = js.replace(
+    "calc({ inputs }) {",
+    'calc({ inputs,params }) {if(params.mode==="bad")for(let i=0;i<100;i++)console.log(i);',
+  );
+  expect((await m.submit("a", { name: "spread", manifest: spec, code: body })).live).toBeTrue();
+  for (let i = 0; i < 4; i++) {
+    if (i === 1) step(300001);
+    const src = m.source("spread")!;
+    expect(src).not.toBeNull();
+    await expect(src.calc({ module: "spread", output: "spread", params: { mode: "bad" } }, { book: [] })).rejects
+      .toThrow();
+    await src.gone;
+    await until(() => m.source("spread") !== src);
+  }
+  expect(m.source("spread")).toBeNull();
+  expect(m.draft("spread")?.errors[0]).toContain("自动停用");
+  m.start("user", "spread");
+  expect(m.source("spread")).not.toBeNull();
+});
+
+test("用户停用优先于已经在查的新版，重开后仍停用", async () => {
+  const { m, fake, store, options } = setup();
+  store.permit("fake", "market.test");
+  expect((await m.submit("a", { name: "fake", manifest, code })).live).toBeTrue();
+  fake.delay(40);
+  const work = m.submit("a", { name: "fake", manifest, code });
+  expect(m.draft("fake")?.checks.at(-1)?.say).toContain("还在查");
+  m.stop("user", "fake");
+  const report = await work;
+  expect(report.ok).toBeTrue();
+  expect(report.live).toBeFalse();
+  expect(store.active("fake")).toBe(1);
+  await m.submit("a", { name: "fake 启用", manifest, code });
+  await m.close();
+  const restored = openModules(options);
+  try {
+    expect(restored.source("fake")).toBeNull();
+  } finally {
+    await restored.close();
+  }
+});
+
+test("第三批前遇到收盘，检查发现历史与实时不同", async () => {
+  const { m, fake, step, store } = setup();
+  store.permit("fake", "market.test");
+  const bad = code.replace(
+    "const item = candle(data, at);",
+    "const item = candle(data, at); if(extra)item.v.volume++;",
+  );
+  const work = m.submit("a", { name: "fake", manifest, code: bad });
+  await until(() => fake.symbols.includes("A"));
+  step(60000);
+  fake.tick();
+  const result = await work;
+  expect(result.live).toBeFalse();
+  expect(result.checks.at(-1)?.say).toMatch(/实时收盘.*历史.*volume/);
+});
+
+test("上线后才出现第一根走完的数据，核对失败能在 draft 里查到", async () => {
+  const { m, store, step, now } = setup();
+  store.permit("fake", "market.test");
+  const bad = code.replace(
+    "const item = candle(data, at);",
+    "const item = candle(data, at); if(extra)item.v.volume++;",
+  );
+  const result = await m.submit("a", { name: "fake", manifest, code: bad });
+  expect(result.live).toBeTrue();
+  const sub = m.hub.use("a", feed, now() - 60000, { past() {}, state() {}, now() {} });
+  try {
+    await until(() => m.hub.list()[0]?.state.last === Math.floor(now() / 60000) * 60000);
+    step(60000);
+    await until(() => !!m.draft("fake")?.errors.some((s) => s.includes("实时收盘")));
+    expect(m.draft("fake")?.checks.find((c) => c.what.includes("前后"))?.ok).toBeFalse();
+  } finally {
+    sub.drop();
+  }
+});
+
+test("回放使用两份独立 mem，识别依赖全局状态的 read", async () => {
+  const { m, store } = setup();
+  store.permit("fake", "market.test");
+  const bad = "let count=0;\n" +
+    code.replace("const item = candle(data, at);", "const item = candle(data, at); item.v.volume+=count++;");
+  const report = await m.submit("a", { name: "fake", manifest, code: bad });
+  expect(report.live).toBeFalse();
+  expect(report.checks.at(-1)?.say).toMatch(/read.*原文.*两次读出/);
+});
+
+test("许可收回后，已经启用的模块也不能继续请求历史", async () => {
+  const { m, store, fake, now } = setup();
+  store.permit("fake", "market.test");
+  expect((await m.submit("a", { name: "fake", manifest, code })).live).toBeTrue();
+  const src = m.source("fake")!;
+  store.revoke("fake", "market.test");
+  const before = fake.requests.length;
+  await expect(src.past(feed, [now() - 120000, now()])).rejects.toThrow(/批准/);
+  expect(fake.requests).toHaveLength(before);
+});
+
+test("新清单移除正被订阅的产出时，保留原版并写明不能换的原因", async () => {
+  const { m, store, now } = setup();
+  store.permit("fake", "market.test");
+  expect((await m.submit("a", { name: "fake", manifest, code })).live).toBeTrue();
+  const sub = m.hub.use("a", feed, now() - 60000, { past() {}, state() {}, now() {} });
+  try {
+    const next = structuredClone(manifest);
+    delete next.gives.candles;
+    const result = await m.submit("a", { name: "fake", manifest: next, code });
+    expect(result.live).toBeFalse();
+    expect(result.checks.at(-1)?.say).toContain("candles");
+    expect(store.active("fake")).toBe(1);
+  } finally {
+    sub.drop();
+  }
+});
+
+test("关闭时取消尚在等待行情的检查，不能迟到上线", async () => {
+  const { m, fake, store } = setup();
+  fake.silent();
+  store.permit("fake", "market.test");
+  const work = m.submit("a", { name: "fake", manifest, code });
+  await until(() => fake.connected === 1);
+  await m.close();
+  expect((await work).live).toBeFalse();
+  expect(store.active("fake")).toBeNull();
+  await until(() => fake.connected === 0);
+});
+
+test("重开不读流水，停用、最近错误和收盘核对结果仍在", async () => {
+  const { m, store, now, options, step } = setup();
+  store.permit("fake", "market.test");
+  const bad = code.replace(
+    "const item = candle(data, at);",
+    "const item = candle(data, at); if(extra)item.v.volume++;",
+  );
+  expect((await m.submit("a", { name: "fake", manifest, code: bad })).live).toBeTrue();
+  m.hub.use("a", feed, now() - 60000, { past() {}, state() {}, now() {} });
+  await until(() => m.hub.list()[0]?.state.last === Math.floor(now() / 60000) * 60000);
+  step(60000);
+  await until(() => !!m.draft("fake")?.errors.some((s) => s.includes("实时收盘")));
+  m.stop("user", "fake");
+  await m.close();
+  store.event("other", '模块 {"name":"fake","op":"启用"}');
+  const read = spyOn(store, "events");
+  const next = openModules(options);
+  try {
+    expect(read).not.toHaveBeenCalled();
+    expect(next.list()[0]?.live).toBeFalse();
+    expect(next.draft("fake")?.errors[0]).toContain("实时收盘");
+    expect(next.draft("fake")?.checks.find((c) => c.what.includes("前后"))?.ok).toBeFalse();
+  } finally {
+    await next.close();
+  }
+});
+
+test("刚收到实时收盘，历史尚未发布时核对标为未查到", async () => {
+  const { m, fake, step, store, options } = setup();
+  store.permit("fake", "market.test");
+  const http = options.net.http;
+  options.net.http = async (gate, request) => {
+    const reply = await http(gate, request);
+    return fake.opens ? { ...reply, body: "[]" } : reply;
+  };
+  fake.speed(0);
+  const work = m.submit("a", { name: "fake", manifest, code });
+  await until(() => fake.symbols.includes("A"));
+  step(60000);
+  fake.tick();
+  fake.speed(20);
+  const report = await work;
+  expect(report.live).toBeTrue();
+  expect(report.checks.find((c) => c.what.includes("前后"))?.ok).toBeNull();
+});

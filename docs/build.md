@@ -127,6 +127,7 @@ type Box = {
   live(a: { output; params }): Promise<unknown>;
   read(a: { line: string; epoch: number; texts: string[]; now }): Promise<unknown[]>;   // 每条消息一组
   calc(a: { inputs; params; now }): Promise<unknown>;
+  forget(line: string): void;        // 这条连接没人用了，清掉它的 mem
   close(): Promise<void>;
   readonly gone: Promise<string>;    // 死了，和死因：自己退的、超时、内存超了、被关的
 };

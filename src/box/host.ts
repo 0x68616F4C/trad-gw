@@ -170,6 +170,10 @@ for await (const bytes of Bun.stdin.stream()) {
       const done = pending.get(msg.id);
       pending.delete(msg.id);
       done?.(JSON.stringify(msg.reply));
+    } else if (typeof msg.forget === "string") {
+      reading = reading.then(() => {
+        memories.delete(msg.forget);
+      });
     } else if (msg.op === "read") {
       reading = reading.then(() => current.run(msg, handle, msg));
     } else void current.run(msg, handle, msg);
