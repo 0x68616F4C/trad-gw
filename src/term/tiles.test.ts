@@ -65,6 +65,11 @@ test("首帧探测后只改原图，多个矩形同次刷新，换图和重排�
   expect(writes).toHaveLength(1);
   expect(writes[0]!.match(/a=f/g)).toHaveLength(3);
   expect(pixels().equals(data)).toBe(true);
+  // 多行合并后即使超过半屏，也只更新原图。
+  data.fill(42,0,w*80*4);
+  await pic.show(data,w,h,{...at,changes:[{x:0,y:0,w,h:80}]});
+  expect(writes.at(-1)).toContain("a=f");
+  expect(pixels().equals(data)).toBe(true);
   const next={...at,frame:{}};
   for(const area of [next,{...next,rows:7}]) {
     await pic.show(data,w,h,{...area,changes:[]});
