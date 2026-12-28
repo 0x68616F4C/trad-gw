@@ -1,0 +1,13 @@
+{
+  "name": "flow@1",
+  "fields": {
+    "buy": "nonnegative",
+    "sell": "nonnegative"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "optional",
+  "keep": "all",
+  "staleMs": 90000000
+}

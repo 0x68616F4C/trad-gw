@@ -1,0 +1,12 @@
+{
+  "name": "value@1",
+  "fields": {
+    "value": "number"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "optional",
+  "keep": "all",
+  "staleMs": 7200000
+}

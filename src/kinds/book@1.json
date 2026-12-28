@@ -1,0 +1,16 @@
+{
+  "name": "book@1",
+  "fields": {
+    "bid": "descending",
+    "ask": "ascending"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "none",
+  "keep": "now",
+  "staleMs": 15000,
+  "spread": true,
+  "maxLevels": 50,
+  "keepEvery": 1000
+}

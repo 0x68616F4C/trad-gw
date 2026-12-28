@@ -1,0 +1,19 @@
+{
+  "name": "trade@1",
+  "fields": {
+    "price": "positive",
+    "size": "positive",
+    "side": [
+      "buy",
+      "sell"
+    ]
+  },
+  "identity": [
+    "at",
+    "id"
+  ],
+  "span": "none",
+  "keep": 500,
+  "staleMs": 60000,
+  "keepEvery": 0
+}

@@ -1,0 +1,13 @@
+{
+  "name": "funding@1",
+  "fields": {
+    "rate": "number",
+    "hours": "positive"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "none",
+  "keep": "all",
+  "staleMs": 32400000
+}

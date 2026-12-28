@@ -1,0 +1,15 @@
+{
+  "name": "price@1",
+  "fields": {
+    "last": "positive",
+    "bid": "positive",
+    "ask": "positive"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "none",
+  "keep": "now",
+  "staleMs": 15000,
+  "spread": true
+}

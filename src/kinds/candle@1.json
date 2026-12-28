@@ -1,0 +1,39 @@
+{
+  "name": "candle@1",
+  "fields": {
+    "open": "positive",
+    "high": "positive",
+    "low": "positive",
+    "close": "positive",
+    "volume": "nonnegative",
+    "turnover": "nonnegative"
+  },
+  "identity": [
+    "at"
+  ],
+  "span": "period",
+  "keep": "all",
+  "staleMs": 60000,
+  "optional": [
+    "turnover"
+  ],
+  "lte": [
+    [
+      "low",
+      "open"
+    ],
+    [
+      "low",
+      "close"
+    ],
+    [
+      "open",
+      "high"
+    ],
+    [
+      "close",
+      "high"
+    ]
+  ],
+  "close": true
+}

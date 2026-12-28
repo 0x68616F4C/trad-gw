@@ -1,0 +1,18 @@
+{
+  "name": "liquidation@1",
+  "fields": {
+    "price": "positive",
+    "size": "positive",
+    "side": [
+      "long",
+      "short"
+    ]
+  },
+  "identity": [
+    "at",
+    "id"
+  ],
+  "span": "none",
+  "keep": "all",
+  "staleMs": 3600000
+}
