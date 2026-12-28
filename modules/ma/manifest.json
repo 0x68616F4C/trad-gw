@@ -1,0 +1,5 @@
+{
+  "name":"ma", "title":"简单移动平均", "about":"最近 length 根 K 线的收盘价均值，1 至 250 根。",
+  "needs":{"bars":{"kind":"candle@1","before":249}},
+  "gives":{"ma":{"kind":"value@1","unit":"USDT","params":{"length":{"type":"number","default":20}},"try":{"length":20}}}
+}

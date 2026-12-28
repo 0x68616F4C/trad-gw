@@ -1,0 +1,5 @@
+{
+  "name":"ema", "title":"指数移动平均", "about":"前 length 根收盘价取均值起步，再按 2/(length+1) 平滑，可选 1 至 250 根。",
+  "needs":{"bars":{"kind":"candle@1","before":2749}},
+  "gives":{"ema":{"kind":"value@1","unit":"USDT","params":{"length":{"type":"number","default":20}},"try":{"length":20}}}
+}
