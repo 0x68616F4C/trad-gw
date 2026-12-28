@@ -10,10 +10,13 @@
 bun install
 bun build.ts
 mkdir -p ~/.local/bin
-cp dist/gw ~/.local/bin/gw
+cp dist/gw ~/.local/bin/gw.new
+mv ~/.local/bin/gw.new ~/.local/bin/gw
 export PATH="$HOME/.local/bin:$PATH"
 gw
 ```
+
+更新也是这几条命令，开着的图不用关：再运行一次 `gw`，旧内核会自动换成新的，图接着走。别用 `cp` 直接盖掉旧的 `gw`，macOS 会认为签名不对，新程序一启动就被杀掉，只显示 `killed`。
 
 打包只出一个文件。若新开的终端找不到 `gw`，把上面的 `export` 那行加进 `~/.zshrc`。
 
