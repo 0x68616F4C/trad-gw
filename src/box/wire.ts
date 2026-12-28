@@ -17,7 +17,10 @@ export function ask(x: unknown): x is HttpAsk {
 // JSON.parse 也接受 1e999，深嵌套还会让后续处理栈溢出。
 function check(x: unknown) {
   if (typeof x === "number" && !Number.isFinite(x)) throw Error("请只返回有限数值");
-  if (x && typeof x === "object") {
+  // JSON.parse 得到的数组只有连续下标，盘口每档都可以省去枚举键。
+  if (Array.isArray(x)) {
+    for (let i = 0; i < x.length; i++) check(x[i]);
+  } else if (x && typeof x === "object") {
     for (const key in x) {
       if (key === "__proto__") throw Error("请换掉 __proto__ 字段");
       check((x as Record<string,unknown>)[key]);

@@ -53,6 +53,8 @@ test("限制响应大小和 http 次数", async () => {
 test("伪造当前编号也要过协议检查", async () => {
   for (const fields of [
     '"result":1e999',
+    '"result":[{"v":{"ask":[[1,1e999]]}}]',
+    '"result":[[{"__proto__":{}}]]',
     '"result":' + "[".repeat(100) + "]".repeat(100),
     '"result":{"__proto__":{}}',
     '"result":0,"error":"冲突"',
