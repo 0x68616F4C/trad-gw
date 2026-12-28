@@ -107,28 +107,44 @@ function rules(bad: string[], live = false, count?: number) {
   throw Error(first + "；" + hint);
 }
 
-function inputs(m: Manifest, time: number) {
+function volumeCheck(k: Kind, rows: Item[]) {
+  if (k.name !== "candle@1") return;
+  for (const { at, v: { volume, turnover, high, low } } of rows) {
+    if (typeof volume !== "number" || typeof high !== "number" || typeof low !== "number") continue;
+    if (!volume && high > low) {
+      throw Error(`at=${at} 价格从最低 ${low} 到最高 ${high}，volume 却为 0；缺值请拒收，来源没有成交量就别给 volume`);
+    }
+    if (typeof turnover !== "number") continue;
+    // 在金额上留舍入余量，量越小，折算到均价的余量越大。
+    const margin = 1e-8 + turnover * 1e-10;
+    if (turnover < low * volume - margin || turnover > high * volume + margin) {
+      throw Error(`at=${at} 成交额 ${turnover} ÷ 成交量 ${volume} 不在 [${low}, ${high}]，请核对列序、合约张数和币数的换算`);
+    }
+  }
+}
+
+function inputs(m: Manifest, time: number): Record<string, Item[]> {
+  let seed = 17;
+  const next = () => (seed = seed * 16807 % 2147483647);
   return Object.fromEntries(
     Object.entries(m.needs!).map(([key, need]) => {
       const k = kind(need.kind)!;
       const rows = Array.from({ length: 600 }, (_, i) => {
         const at = (Math.floor(time / 60000) - 600 + i) * 60000;
-        const v = Object.fromEntries(
-          Object.entries(k.fields).map(([field, rule]) => [
-            field,
-            Array.isArray(rule)
-              ? rule[0]
-              : rule === "ascending"
-              ? [[102, 1]]
-              : rule === "descending"
-              ? [[100, 1]]
-              : field === "high" || field === "ask"
-              ? 102
-              : field === "low" || field === "bid"
-              ? 100
-              : 101,
-          ]),
-        );
+        const price = 100 + next() % 97;
+        const size = 1 + next() % 30;
+        const v: Item["v"] = {};
+        for (const [field, rule] of Object.entries(k.fields)) {
+          if (Array.isArray(rule)) v[field] = rule[next() % rule.length];
+          else if (rule === "ascending") v[field] = [[price + 1, size]];
+          else if (rule === "descending") v[field] = [[price - 1, size]];
+          else if (["high", "ask", "upper"].includes(field)) v[field] = price + 2;
+          else if (["low", "bid", "lower"].includes(field)) v[field] = price - 2;
+          else if (field === "open") v[field] = price - 1 + next() % 3;
+          else if (field === "turnover") v[field] = price * size;
+          else if (["volume", "size", "buy"].includes(field)) v[field] = size;
+          else v[field] = price;
+        }
         return { at, known: at + 60000, v, ...(k.identity.includes("id") ? { id: String(i) } : {}) };
       });
       return [key, rows];
@@ -236,10 +252,27 @@ async function checkOutput(o: Options, src: Source, box: Box, output: string, ta
       const data = inputs(manifest, time);
       const rows = await src.calc(feed, data);
       if (!rows.length) throw Error("600 条输入没有算出数据，请检查 calc 和预热条数");
+      volumeCheck(k, rows);
       pass(`算出 ${rows.length} 条`);
       what = output + " 稳不稳";
       compare(rows, await src.calc(feed, data), k);
       pass("两次试算一致");
+      what = output + " 是否偷看未来";
+      for (const index of [319, 546]) {
+        const t = Object.values(data)[0]![index]!.known;
+        const prefix = Object.fromEntries(Object.entries(data).map(([key, xs]) => [key, xs.filter(x => x.known <= t)]));
+        const partial = await src.calc(feed, prefix);
+        const byId = new Map(partial.map(x => [identity(k, x), x.v]));
+        for (const row of rows) {
+          if (row.known > t) continue;
+          const id = identity(k, row);
+          const value = byId.get(id);
+          if (!isDeepStrictEqual(row.v, value)) {
+            throw Error(`at=${id} 整段算得 ${show(row.v)}，只看到 T=${t} 时${show(value) ?? "没有这条"}，请只用这一根和更早的数据，把值放在算出它的那一根`);
+          }
+        }
+      }
+      pass("两次截短后已知的值一致");
       return;
     }
     if (out.past !== false) {
@@ -252,6 +285,7 @@ async function checkOutput(o: Options, src: Source, box: Box, output: string, ta
       }
       pass(say);
       what = output + " 合规矩";
+      volumeCheck(k, rows);
       const ids = new Set<string>();
       for (const [i, x] of rows.entries()) {
         if (width && x.at >= end) throw Error(`第 ${i + 1} 条 at=${x.at} 尚未走完，请标 final:false`);
@@ -288,6 +322,7 @@ async function checkOutput(o: Options, src: Source, box: Box, output: string, ta
     tapes.set(output, tape);
     const live = await sample(src, feed, k, tape, o);
     if (tape.bytes === Infinity) throw Error("录制超过 800 万字符或 1000 条，请缩小订阅范围");
+    volumeCheck(k, live);
     await replay(box, tape.packets, output);
     if (live.length) pass(`收到 ${live.length} 条实时数据`);
     else pass("30 秒内没有收到行情，没查到", null);

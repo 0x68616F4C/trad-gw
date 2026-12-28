@@ -20,7 +20,7 @@ test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃�
   const code=`return {history({from,to,now}){
     const rows=[];
     for(let at=Math.ceil(from/60000)*60000;at<to && at+60000<=now;at+=60000)
-      rows.push({at,known:at+60000,v:{open:1,high:2,low:1,close:1.75,volume:0}});
+      rows.push({at,known:at+60000,v:{open:1,high:2,low:1,close:1.75,volume:1}});
     return rows;
   }}`;
   const req=(method:string,params:unknown)=>JSON.stringify({jsonrpc:"2.0",method,id:1,params})+"\n";

@@ -69,6 +69,8 @@ export function prepare(
     while (i < items.length && items[i]!.at < b) {
       const item = items[i++]!;
       if (!visible(item.at, a)) continue;
+      // 有的来源不给成交量，那一格就空着。
+      if (l.as === "volume" && !turnover && item.v.volume === undefined) continue;
       if (item.at + period > b && b < to) ends.set(item.at, b);
       const r = brush.point(item, turnover);
       latest = r;

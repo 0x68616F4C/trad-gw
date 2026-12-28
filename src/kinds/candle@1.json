@@ -16,6 +16,7 @@
   "keep": "all",
   "staleMs": 60000,
   "optional": [
+    "volume",
     "turnover"
   ],
   "lte": [
