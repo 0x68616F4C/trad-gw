@@ -21,7 +21,7 @@ function candle(b:Found["blocks"][number],symbol:string,period:string){
 }
 export function alternative(menu:Menu,text:string){
   if(menu.block==="table")return menu.feed.output==="liquidation";
-  if(menu.block!=="chart"||!/散点/.test(text))return false;
+  if(menu.block!=="chart"||!/点/.test(text))return false;
   const layers=menu.panes.flatMap(p=>p.layers);
   const dot=layers.find(l=>l.as==="dots"&&l.feed.output==="liquidation");
   return !!dot&&layers.every(l=>l.feed.module===dot.feed.module&&l.feed.params.symbol===dot.feed.params.symbol&&
