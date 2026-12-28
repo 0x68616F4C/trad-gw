@@ -44,12 +44,14 @@ export class Page {
   private cursor=0;
   private margin=0;
   private cols=0;
+  private action?:()=>void;
+  private titleRow=0;
   accent="";
   muted="";
   warn="";
   private ink="";
   constructor(private term:Term){}
-  begin(title:string){
+  begin(title:string,action?:()=>void){
     const {cols}=this.term.size();
     this.cols=Math.max(10,Math.min(cols-4,76));
     this.margin=Math.max(0,Math.floor((cols-this.cols)/2));
@@ -60,7 +62,11 @@ export class Page {
     this.ink=dark?"#0b2827":"#ffffff";
     this.fieldIndex=-1;this.rows=[];this.hits=[];this.cursor=0;
     for(let i=0;i<Math.max(1,Math.floor((this.term.size().rows-20)/4));i++)this.line();
-    this.line([{s:"GW    ",bold:true,fg:this.accent},{s:title,bold:true}]);
+    this.titleRow=this.rows.length;
+    this.action=action;
+    const gap=this.cols-6-width(title)-6;
+    this.line([{s:"GW    ",bold:true,fg:this.accent},{s:title,bold:true},
+      {s:action&&gap>0?" ".repeat(gap)+"S 设置":"",fg:this.accent}]);
     this.line([{s:"─".repeat(this.cols),fg:this.muted}]);
   }
   line(runs:Run[]=[]){this.rows.push([{s:" ".repeat(this.margin)},...runs])}
@@ -152,6 +158,7 @@ export class Page {
     const {cell}=this.term.size();
     const col=Math.floor(x/cell.w)-this.margin,row=Math.floor(y/cell.h)+this.scroll;
     if(row>=this.body+this.scroll)return;
+    if(row===this.titleRow&&col>=this.cols-6&&col<this.cols&&this.action)return this.action();
     const index=this.hits.findIndex((h,i)=>row>=h.row && row<=(i===this.fieldIndex?this.current:h.row)
       && col>=h.left && col<h.right);
     if(index<0||lastOnly&&index!==this.hits.length-1)return;

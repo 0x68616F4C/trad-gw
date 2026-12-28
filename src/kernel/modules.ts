@@ -176,6 +176,13 @@ export function openModules({ store, net, approve, now }: Options) {
   function stop(who: string, name: string) {
     change(who, name, false);
   }
+  function revoke(who:string,name:string,host:string) {
+    if(!allowed(name).has(host))throw Error("许可已收回，请刷新设置");
+    store.revoke(name,host);
+    net.revoke?.(name,host);
+    event(who,name,"收回许可",{host});
+    if(store.active(name)&&!stopped.has(name))stop(who,name);
+  }
   function rollback(who: string, name: string, n: number) {
     const all = versions(name);
     const target = all.find((v) => v.ver === n);
@@ -284,5 +291,5 @@ export function openModules({ store, net, approve, now }: Options) {
     for (const s of sources.keys()) retire(s);
     await Promise.allSettled(tasks);
   }
-  return { propose: proposals(store, approve), submit, draft, list, rollback, stop, start, source, hub, close };
+  return { propose: proposals(store, approve), submit, draft, list, revoke, rollback, stop, start, source, hub, close };
 }

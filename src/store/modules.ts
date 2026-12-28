@@ -120,5 +120,6 @@ export function modules(db: Database, now: () => number) {
     permit,
     revoke,
     permits,
+    grants: () => db.query<{name:string;host:string},[]>("SELECT name,host FROM permit ORDER BY name,host").all(),
   };
 }

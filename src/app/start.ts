@@ -1,6 +1,7 @@
 import {launch,status,type AI} from "../agent";
 import {gatewayArgv,gatewayHome,type Client,type Found} from "../door";
 import type {Term} from "../term";
+import {settings} from "./settings";
 import {Editor,Page} from "./page";
 import okx from "./starters/okx.json";
 import binance from "./starters/binance.json";
@@ -9,6 +10,14 @@ import template from "./starters/template.json";
 import manifest from "../../modules/okx/manifest.json";
 import code from "../../modules/okx/module.js" with {type:"text"};
 
+function problem(detail:string){
+  const reason=/许可|批准/.test(detail)?"网站未获批准，请重新申请":
+    /超时|断开|连接失败/.test(detail)?"行情没接通，请检查网络后重试":
+    /known|\bat\b|时间/.test(detail)?"行情时间不对，请让 AI 修正模块":
+    /read|解码|解析/.test(detail)?"模块没读懂行情，请让 AI 修正读法":
+    /缺少|字段/.test(detail)?"行情字段不对，请让 AI 修正模块":"模块检查出错，请让 AI 查看并修复";
+  return reason+"。详情："+detail;
+}
 const choices=[okx,binance,hyper];
 const agents:AI[]=["codex","claude"];
 const names=["Codex","Claude Code","自带 OKX"];
@@ -46,7 +55,14 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     if(m!==okx && ai===2)ai=Math.max(0,ready.indexOf(true));
     update();
   }
+  let configuring=false;
+  function back(){void run(async()=>{if(dashboard)await refresh(true);screen(dashboard)})}
+  const options=settings(c,page,gatewayHome(home),run,back,home);
+  function configure(){
+    void run(async()=>{await options.load();screen(dashboard);configuring=true});
+  }
   function screen(list:boolean){
+    configuring=false;
     dashboard=list;
     page.editor=undefined;
     page.focus=page.scroll=0;
@@ -113,7 +129,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
         if(draft && draft.n!==previous){
           const passed=draft.checks.filter(x=>x.ok).length;
           const bad=draft.checks.find(x=>x.ok===false);
-          message="第 "+draft.n+" 版 · "+passed+" 项通过 · "+(bad?.say??(draft.live?"已上线，正在摆图":"正在检查"));
+          message="第 "+draft.n+" 版 · "+passed+" 项通过 · "+(bad?problem(bad.say):draft.live?"已上线，正在摆图":"正在检查");
           if(!agent && bad)throw Error(message);
           if(!draft.live&&!bad&&!draft.checks.some(x=>x.what==="进度"))
             throw Error(draft.checks.at(-1)?.say||"未上线，请在已有行情里查看模块");
@@ -179,7 +195,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     if(!found.modules.length)page.note("还没有模块",page.muted);
     for(const m of found.modules){
       page.note(m.name+"  ·  "+(m.n?"第 "+m.n+" 版":"未上线")+"  ·  "+(m.live?"运行中":"已停"));
-      for(const err of m.errors)page.warning(m.name,err);
+      for(const err of m.errors)page.warning(m.name,problem(err));
       const prev=m.versions.find(v=>v.ok&&v.n<(m.n??0));
       if(m.n)page.buttons("",prev?[m.live?"停用":"启用","退回上一版"]:[m.live?"停用":"启用"],-1,i=>void run(async()=>{
         const name=m.name;
@@ -201,7 +217,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     for(const {feed,state,who,always} of found.feeds){
       page.note([feed.module,feed.output,...Object.values(feed.params),states[state.is]].join("  "));
       page.note([always?"一直收":"",...who].filter(Boolean).join("、")||"无人使用",page.muted);
-      if(state.why)page.warning(JSON.stringify(feed),state.why);
+      if(state.why)page.warning(JSON.stringify(feed),state.is==="error"?problem(state.why):state.why);
     }
     if(!found.sessions.length)return;
     page.line();page.note("清除标记  ·  选择或输入会话编号",page.accent,true);
@@ -216,8 +232,9 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
   }
   function draw(){
     if(closed)return;
-    page.begin(dashboard?"已有行情":"新建行情");
+    page.begin(configuring?"设置":dashboard?"已有行情":"新建行情",configuring||loading||tracking?undefined:configure);
     if(loading)page.note("正在查找 AI…",page.muted);
+    else if(configuring)options.draw();
     else if(dashboard)manage();
     else form();
     page.end(message,page.editor?"左右移动  Ctrl-U 清空  回车完成":tracking?"Esc 停止等待，可改用自带 OKX   Q 退出":
@@ -231,10 +248,13 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     }else if(page.editor){
       if(["\r","\n","\x1b"].includes(k))page.editor=undefined;
       else page.editor.key(k);
-    }else if(k==="\x1b[C"||k==="\x1b[B"||k==="\t")page.move(1);
+    }else if(configuring&&k==="\x1b")back();
+    else if(!configuring&&k.toLowerCase()==="s")configure();
+    else if(k==="\x1b[C"||k==="\x1b[B"||k==="\t")page.move(1);
     else if(k==="\x1b[D"||k==="\x1b[A"||k==="\x1b[Z")page.move(-1);
-    else if(k===" "||(dashboard||page.last)&&(k==="\r"||k==="\n"))page.press();
+    else if(k===" "||(configuring||dashboard||page.last)&&(k==="\r"||k==="\n"))page.press();
     else if(k==="\r"||k==="\n")void run(send);
+    else if(configuring)return;
     else if(k.toLowerCase()==="e")page.editor=dashboard?(found.sessions.length?session:undefined):ai!==2?prompt:undefined;
     else if(k.toLowerCase()==="r")void run(()=>refresh(true));
     draw();
@@ -253,7 +273,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
   results.forEach((s,i)=>{
     ready[i]=s==="ready";
     labels[i]=names[i]+"  "+({ready:"已登录",missing:"未安装，见 "+(i?"claude.ai/code":"developers.openai.com/codex"),
-      login:"未登录，运行 "+(i?"claude auth login":"codex login"),unknown:"无法确认，请检查 "+agents[i]+" 版本"})[s];
+      login:"未登录，运行 "+(i?"claude auth login":"codex login"),unknown:"无法确认登录，请运行 "+(i?"claude auth status":"codex login status")})[s];
   });
   const saved=agents.findIndex(a=>a===pref);
   ai=saved>=0&&ready[saved]?saved:ready.includes(true)?ready.indexOf(true):2;

@@ -472,3 +472,25 @@ test("强杀一块，另外七块继续收，界面重连后按原编号和菜�
     await worker.exited;
   }
 });
+
+test("只有开始页能改颜色、列许可和收回，已连上的行情也要断",async()=>{
+  const {guest,fake,store,messages}=setup();
+  store.permit("other","market.test");
+  const start=await guest("start"),block=await guest("block");
+  const revoke={do:"revoke",name:"fake",host:"market.test"} as const;
+  const color={do:"setting",key:"colors",value:"red"} as const;
+  for(const c of [block,await guest("agent"),await guest("agent",true),await guest("desk")]){
+    for(const ask of [revoke,color,{do:"settings"} as const])
+      await expect(c.call(ask)).rejects.toThrow(/无权/);
+  }
+  expect((await start.call({do:"settings"})).permits).toHaveLength(2);
+  await start.call(color);
+  await until(()=>messages.some(m=>m.do==="colors"&&m.red));
+  await block.call({do:"use",feed:bars,sub:1,from:end-m});
+  await until(()=>fake.connected===1);
+  await start.call(revoke);
+  await until(()=>fake.connected===0);
+  expect(store.permits("other")).toHaveLength(1);
+  expect(store.permits("fake")).toHaveLength(0);
+  await expect(start.call({do:"start",name:"fake"})).rejects.toThrow(/许可/);
+});

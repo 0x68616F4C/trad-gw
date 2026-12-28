@@ -29,13 +29,15 @@ function status(all:Series[],message:string,list:boolean): Scene["state"] {
   return {tone:"live",text:all.every(s=>!s.out.live && !s.feed.from)?"历史":"实时"};
 }
 
-export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>) {
+export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>,red=false) {
+  const palette=(t:Scene["theme"])=>red?{...t,up:t.down,down:t.up}:t;
+  const night=palette(dark),day=palette(light);
   let canvas:Canvas|undefined, tracker:ReturnType<typeof track>|undefined;
   let pixels:Buffer|undefined, height=0, signature="";
   let last:Menu|undefined, lastTheme:Scene["theme"]|undefined, frame={};
   return async (menu:Menu, data:Map<string,Series>, message:string) => {
     const {w,h,ratio}=geometry(term);
-    const theme=term.look().dark ? dark : light;
+    const theme=term.look().dark ? night : day;
     const all=[...data.values()];
     const resolve=(s:Series)=>units(s.feed,name=>modules.get(name));
     const state=status(all,message,menu.block!=="chart");

@@ -8,6 +8,8 @@ export type Open = { argv: string[]; label: string; beside?: string; side?: "rig
 export type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number };
 export type Ask =
   | { do: "find" }
+  | { do: "settings" }
+  | { do: "revoke"; name:string; host:string }
   | { do: "query" | "pick"; feed: Feed; from: number; to: number }
   | { do: "draft" | "start" | "stop"; name: string }
   | { do: "propose"; name: string; title: string; why: string; hosts: string[] }
@@ -25,6 +27,7 @@ export type Ask =
   | { do: "seen"; where: string; here: boolean };
 
 export type Push =
+  | { do:"colors"; red:boolean }
   | { do: "seen"; here: boolean }
   | { do: "menu"; menu: Menu }
   | { do: "past"; sub: Id; items: Item[]; covers: Span[] }
@@ -48,6 +51,7 @@ export type Found = {
 type Report = { n: number; ok: boolean; live: boolean; checks: {what:string; ok:boolean|null; say:string}[] };
 type Results = {
   find: Found;
+  settings: {permits:{name:string;host:string}[];kept:Feed[]};
   query: {items: Item[]; covers: Span[]; state: State; asOf: number|null; next: number|null};
   draft: (Report & {name:string; manifest:unknown; code:string; errors:string[]}) | null;
   propose: { ok:boolean; say:string };
@@ -65,6 +69,7 @@ export const rights: Record<Ask["do"], readonly Role[]> = {
   mark: ["agent","start"], switch: ["agent","start"],
   use: ["block"], drop: ["block"], more: ["block"], pick: ["block"],
   open: ["block","start"], setting: ["block","start"],
+  settings: ["start"], revoke: ["start"],
   rollback: ["start"], stop: ["start"], start: ["start"], forget: ["start"], seen: ["desk"],
 };
 

@@ -5,7 +5,8 @@ import { lines, type On, type Say } from "./lines.ts";
 export type { Gate } from "./gate.ts";
 export type { HttpAsk, HttpReply } from "./http.ts";
 export type { Joined, On, Say } from "./lines.ts";
-export type Net = ReturnType<typeof openNet>;
+type Network = ReturnType<typeof openNet>;
+export type Net = Omit<Network,"revoke"> & Partial<Pick<Network,"revoke">>;
 
 export function openNet(options: Options = {}) {
   const sockets = lines(options), sites = requests(options);
@@ -18,6 +19,10 @@ export function openNet(options: Options = {}) {
     join(gate: Gate, say: Say, on: On) {
       if (closed) throw Error("连接层已关闭，请重新打开");
       return sockets.join(gate, say, on);
+    },
+    revoke(name:string,host:string) {
+      sockets.revoke(name,host);
+      sites.revoke(name,host);
     },
     close() {
       closed = true;

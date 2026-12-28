@@ -296,3 +296,38 @@ test("展开超过一屏的报错可以翻到末尾",async()=>{
     expect(ui.text()).toContain("展开");
   }finally{ui.term.close()}
 });
+
+test("设置列出未启用的长期收集，收回前指出依赖这份行情的图",async()=>{
+  const home=mkdtempSync("/tmp/gw-settings-");
+  const {openStore}=await import("../store");
+  const db=openStore(home+"/store.db");
+  const feed={module:"demo",output:"bars",params:{symbol:"ABC"}};
+  db.keep(feed,true);
+  db.permit("demo","a.test");
+  const layer={as:"line",feed:{module:"avg",output:"avg",params:{},from:{input:feed}}};
+  db.block("2","blocks",{block:"2",menu:{block:"chart",title:"均线图",panes:[{layers:[layer]}]},owner:"test",here:false,version:1});
+  db.close();
+  const kernel=openKernel({home,build:"dev"});
+  const c=await connect({as:"start",build:"dev"},{home});
+  const ui=await terminal();
+  const running=start(c,ui.term,{home,path:home,env:[]});
+  try{
+    await wait(()=>ui.text().includes("S 设置"));
+    ui.input.write("s");
+    await wait(()=>ui.text().includes("a.test"));
+    expect(ui.text()).toContain("ABC");
+    expect(ui.text()).toContain("硬盘占用");
+    ui.input.write("\t\t\t\r");
+    await wait(()=>kernel.store.setting("colors")==="red");
+    ui.input.write("\t\t\t\r");
+    await wait(()=>ui.text().includes("确认收回"));
+    expect(ui.text()).toContain("均线图");
+    expect(kernel.store.permits("demo")).toHaveLength(1);
+    ui.input.write("\r");
+    await wait(()=>ui.text().includes("还没有批准"));
+    expect(kernel.store.permits("demo")).toHaveLength(0);
+  }finally{
+    ui.term.close();await running;c.close();await kernel.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+});

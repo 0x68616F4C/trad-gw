@@ -58,3 +58,4 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
     throw error;
   }
 }
+export {copyStore} from "./copy";

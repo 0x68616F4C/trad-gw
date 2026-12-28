@@ -12,7 +12,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   if (home || process.env.GW_HOME) exec.unshift("/usr/bin/env","GW_HOME="+gatewayHome(home));
   const view=new View();
   const modules=new Map<string,Manifest>();
-  const paint=screen(term,view,modules);
+  let paint=screen(term,view,modules);
   const data=new Map<string,Series>();
   const done=Promise.withResolvers<void>();
   let menu:Menu|undefined, client:Client|undefined;
@@ -32,7 +32,9 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     const first=data.values().next().value;
     if (!first) return;
     selection=undefined;
-    view.reset(first.period,first.weekly,size.w/size.ratio,Date.now());
+    // 结算通常相隔数小时，只放大视窗，不改变无周期事件的覆盖范围。
+    const step=menu?.block==="chart" && first.out.kind==="funding@1" ? 8*3600000 : first.period;
+    view.reset(step,first.weekly,size.w/size.ratio,Date.now());
   }
   function earlier() {
     if (!client?.connected || message) return;
@@ -115,7 +117,10 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   function receive(x:Push) {
     if (closed) return;
     try {
-      if (x.do==="seen") {
+      if (x.do==="colors") {
+        paint=screen(term,view,modules,x.red);
+        schedule();
+      } else if (x.do==="seen") {
         hidden=!x.here;
         if (!hidden && dirty) schedule();
       } else if (x.do==="menu") void setup(x.menu).catch(fail);
