@@ -25,3 +25,7 @@ test("子进程拿到自己的位置，被杀后通知离开", async () => {
   expect(desk.here({ GW_FAKE_BLOCK: id })).toBe(id);
   expect(await gone.promise).toBe(id);
 });
+
+test("接法声明转交给会话的位置变量", () => {
+  expect(fakeDesk().env).toEqual(["GW_FAKE_BLOCK"]);
+});

@@ -1,5 +1,6 @@
 export type Desk = {
   name: string;
+  env: string[];
   open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
@@ -9,4 +10,4 @@ export type Desk = {
 };
 
 export { fakeDesk } from "./fake";
-export { rexDesk } from "./rex";
+export { rexDesk, positionEnv } from "./rex";

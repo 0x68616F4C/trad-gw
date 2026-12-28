@@ -59,6 +59,19 @@ export function modules(db: Database, now: () => number) {
       checks: JSON.parse(r.checks) as unknown,
     }));
   }
+  function recentVersions(name: string) {
+    return db.query<Pick<Stored, "ver" | "at" | "checks" | "hidden">, [string]>(`
+      SELECT v.ver, v.at, v.checks, h.ver IS NOT NULL AS hidden
+      FROM version v LEFT JOIN hidden h USING(name,ver)
+      WHERE v.name=? ORDER BY v.ver DESC LIMIT 20`).all(name)
+      .map(r => ({ n: r.ver, at: r.at, checks: JSON.parse(r.checks) as unknown, hidden: !!r.hidden }));
+  }
+  function manifest(name: string, ver: number) {
+    const row = db.query<{ manifest: string }, [string, number]>(
+      "SELECT manifest FROM version WHERE name=? AND ver=?",
+    ).get(name, ver);
+    return row ? JSON.parse(row.manifest) as Manifest : undefined;
+  }
   function active(name: string) {
     // 只从实际启用过的版本回退，草稿可能还没通过检查。
     return db.query<{ active: number }, [string, string]>(`
@@ -92,6 +105,8 @@ export function modules(db: Database, now: () => number) {
     setErrors,
     setChecks,
     versions,
+    recentVersions,
+    manifest,
     active,
     activate,
     hide,

@@ -1,3 +1,4 @@
+import { positionEnv } from "../desk";
 import { review } from "./prompts";
 
 export type AI = "claude" | "codex";
@@ -23,7 +24,7 @@ export async function status(ai: AI, path = process.env.PATH) {
 }
 
 type Options = { exec: string[]; read?: boolean; env?: string[] };
-export function launch(ai: AI, prompt: string, {exec, read, env = []}: Options): string[] {
+export function launch(ai: AI, prompt: string, {exec, read, env = positionEnv}: Options): string[] {
   const [command, ...args] = exec;
   if (!command) throw Error("请指定网关程序路径");
   args.push("mcp");

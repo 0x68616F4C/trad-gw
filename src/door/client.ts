@@ -11,6 +11,7 @@ type Options = { home?: string; argv?: string[]; on?(message: Push): void; desk?
 export type Client = {
   call<A extends Ask>(request: A): Promise<Result<A["do"]>>;
   readonly connected: boolean;
+  readonly gone: Promise<void>;
   readonly build: string;
   close(): void;
 };
@@ -20,6 +21,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
   const home = gatewayHome(options.home);
   const desk = options.desk;
   const ready = Promise.withResolvers<Client>();
+  const gone = Promise.withResolvers<void>();
   const waiting = new Map<number,Pending>();
   const uses = new Map<Id, Extract<Ask,{do:"use"}>>();
   let build = hello.build, serial = 0, closed = false, connected = false, joined = false;
@@ -30,12 +32,14 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
     close();
   },3000);
   function close() {
+    if (closed) return;
     closed = true;
     connected = false;
     clearTimeout(timeout);
     clearTimeout(retry);
     unwatch?.();
     socket?.destroy();
+    gone.resolve();
   }
   function send(peer: Socket, data: object) {
     const line = JSON.stringify(data)+"\n";
@@ -45,7 +49,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
   const client: Client = {
     get connected() { return connected; },
     get build() { return build; },
-    close,
+    close, gone: gone.promise,
     async call<A extends Ask>(request: A): Promise<Result<A["do"]>> {
       const req: Ask = request;
       if (!connected) throw Error("内核连接已断开，请等重连后再试");
@@ -93,6 +97,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       if (x.do!=="welcome") throw Error("内核未返回 welcome");
       const actual=word(x.build,"build");
       if (actual!==build) {
+        if (hello.as==="desk") throw Error("请由当前内核启动同版界面接法");
         // 已连接过的客人跟随新版本，不能把刚换好的内核换回旧版。
         if (joined) {
           build=actual;
@@ -107,6 +112,9 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       for (const req of uses.values()) void client.call(req).catch(e=>options.on?.({
         do:"state",sub:req.sub,state:{is:"error",last:null,why:String(e)},
       }));
+      if (desk && hello.as==="desk") unwatch=desk.watch((where,here)=>{
+        void client.call({do:"seen",where,here}).catch(()=>{});
+      });
       ready.resolve(client);
       return;
     }
@@ -158,6 +166,11 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       }
       waiting.clear();
       if (closed) return;
+      if (hello.as==="desk") {
+        ready.reject(Error("未连上内核，请由内核启动界面接法"));
+        close();
+        return;
+      }
       if (missing && performance.now()-lastLaunch>=600) {
         lastLaunch=performance.now();
         const argv=options.argv ?? gatewayArgv();
@@ -170,9 +183,6 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       retry=setTimeout(dial,40);
     });
   }
-  if (desk && hello.as==="desk") unwatch=desk.watch((where,here)=>{
-    void client.call({do:"seen",where,here}).catch(()=>{});
-  });
   dial();
   return ready.promise;
 }

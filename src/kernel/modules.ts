@@ -271,13 +271,16 @@ export function openModules({ store, net, approve, now }: Options) {
   function list() {
     return [...names].map((name) => {
       const n = store.active(name);
-      const manifest = running.get(name)?.version.manifest ??
-        (n ? versions(name).find((v) => v.ver === n)?.manifest : undefined);
+      const manifest = running.get(name)?.version.manifest ?? (n ? store.manifest(name, n) : undefined);
+      const live = !!n && !stopped.has(name);
       return {
         name,
         n,
         manifest: structuredClone(manifest),
-        live: !!n && !stopped.has(name),
+        live,
+        versions: store.recentVersions(name).map(v => ({
+          n: v.n, at: v.at, ok: !v.hidden && passed(v.checks), live: live && n === v.n,
+        })),
         errors: [...errors.get(name) ?? []],
       };
     });

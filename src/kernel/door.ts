@@ -59,6 +59,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
     function join(x:Row) {
       h=hello(x);
       if (h.build!==build) {
+        if (h.as==="desk") throw Error("界面接法版本不同，请由当前内核重新启动");
         send({do:"welcome",build});
         return;
       }
@@ -74,7 +75,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       if (initial) view.menu(initial);
       socket.timeout(0);
       joined=true;
-      count(++guests);
+      if (h.as!=="desk") count(++guests);
     }
     function span(x:Row):[number,number] {
       const from=number(x.from,"from"),to=number(x.to,"to");
@@ -85,7 +86,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
       const op=authorize(h!,x.do);
       const name=()=>word(x.name,"name");
       switch(op) {
-        case "find": return {modules:modules.list(),feeds:modules.hub.list(),blocks:blocks.list(),pick:blocks.notes.latest()};
+        case "find": return {modules:modules.list(),sessions:store.sessions(),feeds:modules.hub.list(),blocks:blocks.list(),pick:blocks.notes.latest()};
         case "draft": return modules.draft(name());
         case "query": return await modules.hub.query(who,blocks.feed(x.feed),span(x));
         case "propose": {
@@ -156,7 +157,7 @@ export function openDoor({path,build,argv,modules,store,count,replace}:Options) 
         jobs.clear();
       }
       view?.close();
-      if(joined) count(--guests);
+      if(joined && h?.as!=="desk") count(--guests);
     }};
   }
 

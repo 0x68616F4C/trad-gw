@@ -102,6 +102,15 @@ function found(x: Row) {
     bool(m.live,"live");
     texts(m.errors);
     if (m.n !== null) number(m.n,"n");
+    const versions = list(m.versions);
+    check(versions.length <= 20);
+    for (const item of versions) {
+      const v = row(item);
+      check(number(v.n,"n") > 0);
+      number(v.at,"at");
+      bool(v.ok,"ok");
+      bool(v.live,"live");
+    }
     if (m.manifest !== undefined) {
       const spec = row(m.manifest);
       word(spec.name,"name");
@@ -110,6 +119,11 @@ function found(x: Row) {
         row(row(output).params);
       }
     }
+  }
+  for (const value of list(x.sessions)) {
+    const s = row(value);
+    word(s.session,"session");
+    check(number(s.marks,"marks") > 0);
   }
   for (const value of list(x.feeds)) {
     const f = row(value);

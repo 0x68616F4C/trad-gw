@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Desk } from "./index";
 
+export const positionEnv = ["REX_BLOCK"];
 const block = /^block:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const sessionId = /^session:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const cmd = ["rex", "--autostart=false"];
@@ -188,6 +189,7 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
   const labels = new Map<string, string>();
   return {
     name: "rex",
+    env: positionEnv,
     here(env) { return env.REX_BLOCK && block.test(env.REX_BLOCK) ? env.REX_BLOCK : null; },
     async open({ argv, label, beside, side = "right" }) {
       if (!argv[0]) throw new Error("请在 argv 里指定要运行的程序");

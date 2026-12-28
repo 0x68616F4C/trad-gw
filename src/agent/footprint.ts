@@ -4,9 +4,9 @@ import { rpc } from "./mcp";
 import type { Ask, Client, Found, Result } from "../door";
 
 const feed={module:"sample",output:"k",params:{period:"1m"}};
-const found:Found={modules:[{name:"sample",n:1,live:true,errors:[],manifest:{
+const found:Found={modules:[{name:"sample",n:1,live:true,errors:[],versions:[],manifest:{
   name:"sample",title:"样本",about:"",gives:{k:{kind:"candle@1",params:{period:"text"}}}
-}}],feeds:[],blocks:[],pick:null};
+}}],sessions:[],feeds:[],blocks:[],pick:null};
 const total=500000, step=60000, home=mkdtempSync("/tmp/gw-pages-");
 
 function measure(n:number) {

@@ -1,13 +1,15 @@
 import { expect,test } from "bun:test";
-import { existsSync,mkdtempSync,rmSync } from "node:fs";
+import { mkdtempSync,rmSync } from "node:fs";
 import { fakeDesk } from "../desk";
 import { connect, gatewayArgv, type Client } from "../door";
+import { openKernel } from "../kernel";
 
 test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃半行",async()=>{
   const home=mkdtempSync("/tmp/gw-agent-door-");
   const env={...process.env,GW_HOME:home,GW_BUILD:"agent",TZ:"Asia/Kuala_Lumpur"};
   const exec=gatewayArgv();
-  const kernel=Bun.spawn([...exec,"kernel"],{env,stderr:"inherit"});
+  // 在本进程起内核，免得它自动起的界面接法和测试的假接法抢位置。
+  const kernel=openKernel({home,build:"agent"});
   let desk:Client|undefined;
   const name="sample", params={period:"1m"};
   const feed={module:name,output:"k",params};
@@ -33,8 +35,6 @@ test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃�
     return JSON.parse(out);
   }
   try {
-    for(let i=0;i<200 && !existsSync(home+"/gw.sock");i++) await Bun.sleep(10);
-    expect(existsSync(home+"/gw.sock")).toBeTrue();
     desk=await connect({as:"desk",build:"agent"},{home,desk:{...fakeDesk(),async open(){return "test"}}});
     const protocolVersion="2025-06-18";
     expect((await run(req("initialize",{protocolVersion}))).result.protocolVersion).toBe(protocolVersion);
@@ -72,8 +72,7 @@ test("旧版 stdio 接真门，断行、写入、只读重查、结束时丢弃�
     expect((await run(tool("propose",invalid))).result.isError).toBeTrue();
   } finally {
     desk?.close();
-    kernel.kill();
-    await kernel.exited;
+    await kernel.close();
     rmSync(home,{recursive:true,force:true});
   }
 },9000);

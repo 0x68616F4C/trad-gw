@@ -91,20 +91,27 @@ export function openKernel(o:Options) {
   }
 }
 
-export async function runKernel(build:string) {
+export async function runKernel(build:string, ready?:()=>void) {
+  let kernel:ReturnType<typeof openKernel>;
   try {
-    const kernel=openKernel({build});
-    function stop() {
-      const hard=setTimeout(()=>process.exit(1),900);
-      hard.unref();
-      void kernel.close();
-    }
-    process.once("SIGTERM",stop);
-    process.once("SIGINT",stop);
+    kernel=openKernel({build});
+  } catch(e) {
+    if(e instanceof Running) return;
+    throw e;
+  }
+  function stop() {
+    const hard=setTimeout(()=>process.exit(1),900);
+    hard.unref();
+    void kernel.close();
+  }
+  process.once("SIGTERM",stop);
+  process.once("SIGINT",stop);
+  try {
+    ready?.();
     await kernel.gone;
+  } finally {
+    await kernel.close();
     process.off("SIGTERM",stop);
     process.off("SIGINT",stop);
-  } catch(e) {
-    if(!(e instanceof Running)) throw e;
   }
 }

@@ -8,9 +8,9 @@ const feed = {module:"market",output:"k",params:{period:"1h"}};
 const at = Date.parse("2026-01-01T00:00Z"), hour=3600000;
 const from = local(at), to=local(at+hour*2);
 const state = {is:"off" as const,last:at};
-const found:Found = {modules:[{name:"market",n:1,live:true,errors:[],manifest:{name:"market",title:"市场",about:"",
+const found:Found = {modules:[{name:"market",n:1,live:true,errors:[],versions:[],manifest:{name:"market",title:"市场",about:"",
   gives:{k:{kind:"candle@1",params:{period:"text"},unit:"美元"}}}}],
-  feeds:[{feed,always:false,who:[],key:"k",state}],blocks:[],pick:{id:"p",feed,span:[at,at+hour]}};
+  sessions:[],feeds:[{feed,always:false,who:[],key:"k",state}],blocks:[],pick:{id:"p",feed,span:[at,at+hour]}};
 const item = {at,known:at+hour,v:{open:12,high:15,low:11,close:12.3456789,volume:0}};
 const data = {state,next:null,asOf:at,covers:[[at,at+hour]],items:[item]};
 const report = {n:1,ok:true,live:true,checks:[{what:"检查",ok:null,say:"待定"}]};

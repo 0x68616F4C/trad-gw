@@ -36,7 +36,11 @@ export type Push =
 
 export type Block = { block: string; menu: Menu; where?: string; beside?: string; owner: string; version: number; here: boolean };
 export type Found = {
-  modules: { name: string; n: number | null; manifest?: Manifest; live: boolean; errors: string[] }[];
+  modules: {
+    name: string; n: number | null; manifest?: Manifest; live: boolean; errors: string[];
+    versions: { n: number; ok: boolean; at: number; live: boolean }[];
+  }[];
+  sessions: { session: string; marks: number }[];
   feeds: { feed: Feed; key: string; state: State; always: boolean; who: string[] }[];
   blocks: Block[];
   pick: { id: string; span: Span; feed: Feed } | null;

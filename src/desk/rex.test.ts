@@ -60,3 +60,12 @@ test("全局会话增删，移动格子不中断", async () => {
   stop();
   expect(seen).toEqual([true, false]);
 });
+
+test("会话转交位置变量名，不把当前位置写进启动命令", async () => {
+  const { rexDesk } = await import("./rex");
+  const { launch } = await import("../agent/index");
+  const ui = rexDesk("");
+  expect(ui.env).toEqual(["REX_BLOCK"]);
+  const args = launch("codex","查看行情",{exec:["gw"]});
+  expect(args).toContain('mcp_servers.gateway.env_vars=["GW_HOME","REX_BLOCK"]');
+});

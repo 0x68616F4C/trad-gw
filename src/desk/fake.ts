@@ -14,6 +14,7 @@ export function fakeDesk(): Desk & { place(id: string, here: boolean): void } {
 
   return {
     name: "fake",
+    env: ["GW_FAKE_BLOCK"],
     place,
     async open({ argv }) {
       const id = "fake:" + crypto.randomUUID();

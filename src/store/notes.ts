@@ -38,6 +38,11 @@ export function notes(db: Database, now: () => number) {
     ).get();
     return r ? { id: r.id, feed: feedOf(r.feed), span: [r.start, r.end] as Span } : null;
   }
+  function sessions() {
+    return db.query<{ session: string; marks: number }, []>(
+      "SELECT session, count(*) AS marks FROM mark GROUP BY session ORDER BY max(id) DESC",
+    ).all();
+  }
   function forget(session: string) {
     db.query("DELETE FROM mark WHERE session=?").run(session);
   }
@@ -71,5 +76,5 @@ export function notes(db: Database, now: () => number) {
       WHERE ?1 = '' OR substr(action, 1, length(?1)) = ?1
       ORDER BY seq DESC LIMIT ?2`).all(prefix, limit ?? -1).reverse();
   }
-  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, forget, idea, ideas, event, events };
+  return { block, blocks, dropBlock, setting, pick, picks, lastPick, mark, marks, sessions, forget, idea, ideas, event, events };
 }
