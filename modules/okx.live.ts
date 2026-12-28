@@ -21,8 +21,9 @@ test.skipIf(process.env.GW_LIVE !== "1")("五份模块通过沙箱、真实提�
           });
           expect(approval.ok).toBe(true);
         }
+        const start = performance.now();
         const report = await modules.submit("test",{name,manifest,code});
-        console.log(name,report.checks.map(x=>[x.what,x.ok,x.say]));
+        console.log(name,Math.round(performance.now()-start),"ms",report.checks.map(x=>[x.what,x.ok,x.say]));
         expect(report.live).toBe(true);
       }
     } finally {

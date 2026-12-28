@@ -4,6 +4,7 @@ import { type Box, openBox } from "../box/index";
 import { identity, type Kind, kind, spanOf } from "../kinds/index";
 import type { Net } from "../net/index";
 import { confirmPast, openSource, type Source } from "./source";
+import { record } from "./messages";
 import { validate } from "./permit";
 
 export type Check = { what: string; ok: boolean | null; say: string };
@@ -17,6 +18,7 @@ type Options = {
   net: Net;
   signal: AbortSignal;
 };
+type Tape = { packets: Packet[]; bytes: number; seen: boolean };
 type Packet = { text: string; now: number; epoch: number };
 const show = (v: unknown) => JSON.stringify(v)?.slice(0, 400);
 
@@ -138,7 +140,9 @@ function inputs(m: Manifest, time: number) {
   );
 }
 
-async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Options) {
+async function sample(src: Source, feed: Feed, k: Kind, tape: Tape, o: Options) {
+  o.signal.throwIfAborted();
+  const { packets } = tape;
   const done = Promise.withResolvers<void>();
   const rows: Item[] = [];
   const width = spanOf(k, feed.params);
@@ -163,7 +167,7 @@ async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Op
     items(items) {
       const time = o.now();
       // 定时拉取会包含前几根，只核对最新的时点；其余字段已由 source 逐条检查。
-      const batch = packets.length ? items : [items.reduce((a, b) => a.at > b.at ? a : b)];
+      const batch = live === "socket" ? items : [items.reduce((a, b) => a.at > b.at ? a : b)];
       for (const item of batch) {
         rows.push(item);
         if (item.final !== false && item.known > time) {
@@ -185,7 +189,7 @@ async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Op
   });
   try {
     await done.promise;
-    if (!rows.length && packets.length && !k.rare) throw Error("收到消息却没有数据，请检查 read 的 output 和 params");
+    if (!rows.length && tape.seen && !k.rare) throw Error("收到消息却没有数据，请检查 read 的 output 和 params");
     return rows;
   } catch (e) {
     throw Error(`${e}。原文 ${packets.at(-1)?.text.slice(0, 300) ?? "无"}，读出 ${show(rows.at(-1)) ?? "无"}`);
@@ -196,14 +200,112 @@ async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Op
   }
 }
 
-async function replay(box: Box, packets: Packet[], line: string) {
-  for (const p of packets) {
-    const read = (n: number) => box.read({ line: line + n, epoch: p.epoch, texts: [p.text], now: p.now });
-    const a = await read(1);
-    const b = await read(2);
-    if (!isDeepStrictEqual(a, b)) {
-      throw Error(`请让 read 只使用消息和 mem。原文 ${p.text.slice(0, 300)}，两次读出 ${show(a)} 和 ${show(b)}`);
+function belongs(row: unknown, output: string) {
+  return record(row) && row.output === output;
+}
+
+async function replay(box: Box, packets: Packet[], output: string) {
+  const lines = [output + ":1", output + ":2"];
+  try {
+    for (const p of packets) {
+      const [a,b] = await Promise.all(lines.map(async line => {
+        const [rows] = await box.read({ line, epoch: p.epoch, texts: [p.text], now: p.now });
+        // 一条原文可能给多样数据，别让另一项的不稳定算到这项头上。
+        return Array.isArray(rows) ? rows.filter(x => belongs(x, output)) : rows;
+      }));
+      if (!isDeepStrictEqual(a, b)) {
+        throw Error(`请让 read 只使用消息和 mem。原文 ${p.text.slice(0, 300)}，两次读出 ${show(a)} 和 ${show(b)}`);
+      }
     }
+  } finally {
+    for (const line of lines) box.forget(line);
+  }
+}
+
+async function checkOutput(o: Options, src: Source, box: Box, output: string, tapes: Map<string, Tape>, checks: Check[]) {
+  const { manifest, module: name } = src.version;
+  const out = manifest.gives[output]!;
+  const { now } = o;
+  let what = output + " 设置";
+  const pass = (say: string, ok: true | null = true) => checks.push({ what, ok, say });
+  try {
+    o.signal.throwIfAborted();
+    const feed = { module: name, output, params: cleanParams(out.params, out.try!) };
+    const k = kind(out.kind)!;
+    const width = spanOf(k, feed.params);
+    const time = now();
+    const end = width ? edge(feed, time, width) : time;
+    if (manifest.needs) {
+      what = output + " 试算";
+      const data = inputs(manifest, time);
+      const rows = await src.calc(feed, data);
+      if (!rows.length) throw Error("600 条输入没有算出数据，请检查 calc 和预热条数");
+      pass(`算出 ${rows.length} 条`);
+      what = output + " 稳不稳";
+      compare(rows, await src.calc(feed, data), k);
+      pass("两次试算一致");
+      return;
+    }
+    if (out.past !== false) {
+      const span: Span = [end - (width ? 600 * width : Math.max(600000, k.staleMs)), time + 1];
+      what = output + " 给得全";
+      const { rows, bad, say, recent } = await history(src, feed, span, time, width);
+      if (bad.length) {
+        what = output + " 合规矩";
+        rules(bad, false, rows.length);
+      }
+      pass(say);
+      what = output + " 合规矩";
+      const ids = new Set<string>();
+      for (const [i, x] of rows.entries()) {
+        if (width && x.at >= end) throw Error(`第 ${i + 1} 条 at=${x.at} 尚未走完，请标 final:false`);
+        const id = identity(k, x);
+        if (ids.has(id)) throw Error(`第 ${i + 1} 条 ${id} 重复，请核对翻页边界`);
+        ids.add(id);
+      }
+      pass("字段、时间和身份符合规矩");
+      what = output + " 新不新";
+      const latest = rows.reduce((v, x) => Math.max(v, x.at), -Infinity);
+      if (!rows.length && k.rare) {
+        pass("近期没有记录，没查到新鲜度", null);
+      } else if (width && latest < end - width) {
+        pass("最近一根缺失，已单独询问或仍在收盘后 2 分钟内，无法判断新鲜度", null);
+      } else {
+        if (end - latest - (width ?? 0) > k.staleMs) {
+          throw Error(`最新 at=${rows.length ? latest : "无"}，现在 ${time}，请检查时间单位和取数范围`);
+        }
+        pass(`最新 at=${latest}，现在 ${time}`);
+      }
+      what = output + " 稳不稳";
+      if (out.past === "recent") {
+        pass("只能取最近一批，无法复查同一段", null);
+      } else {
+        const second = await src.past(feed, span);
+        rules(second.bad);
+        compare(rows, second.items.filter((x) => x.final !== false), k, recent);
+        pass("同段走完的数据一致");
+      }
+    }
+    if (!out.live) return;
+    what = output + " 实时通不通";
+    const tape: Tape = { packets: [], bytes: 0, seen: false };
+    tapes.set(output, tape);
+    const live = await sample(src, feed, k, tape, o);
+    if (tape.bytes === Infinity) throw Error("录制超过 8 百万字符或 1000 条，请缩小订阅范围");
+    await replay(box, tape.packets, output);
+    if (live.length) pass(`收到 ${live.length} 条实时数据`);
+    else pass("30 秒内没有收到行情，没查到", null);
+    if (width && out.past !== false && out.past !== "recent") {
+      what = output + " 前后对不对得上";
+      const final = live.find((x) => x.final !== false);
+      if (!final) pass("样本里没有走完的，上线后首次收盘再核对", null);
+      else if (await match(src, feed, final, width, now())) pass("实时收盘和历史一致");
+      else pass("收盘后 2 分钟内历史暂缺，等下次收盘再核对", null);
+    }
+  } catch (e) {
+    checks.push({ what, ok: false, say: String(e).slice(0, 2500) });
+  } finally {
+    tapes.delete(output);
   }
 }
 
@@ -235,100 +337,48 @@ for (const k of ${required}) {
 }
 return m;`);
     pass("需要的函数都已返回");
-    let packets: Packet[] = [];
-    let bytes = 0;
-    const record: Net = {
+    const tapes = new Map<string, Tape>();
+    const checkNet: Net = {
       ...net,
       join(gate, say, on) {
-        const joined = net.join(gate, say, {
-          ...on,
-          text(line, epoch, text) {
-            bytes += text.length;
-            if (bytes <= 8e6 && packets.length < 1000) packets.push({ epoch, text, now: now() });
-            else bytes = Infinity;
-            on.text(line, epoch, text);
-          },
-        });
+        const joined = net.join(gate, say, on);
         return { ...joined, leave: () => joined.leave(true) };
       },
     };
-    src = openSource({ version: { module: name, n: report.n, manifest, code }, net: record, allowed, now });
-    for (const [output, out] of Object.entries(manifest.gives)) {
-      o.signal.throwIfAborted();
-      const feed = { module: name, output, params: cleanParams(out.params, out.try!) };
-      const k = kind(out.kind)!;
-      const width = spanOf(k, feed.params);
-      const time = now();
-      const end = width ? edge(feed, time, width) : time;
-      if (manifest.needs) {
-        what = output + " 试算";
-        const data = inputs(manifest, time);
-        const rows = await src.calc(feed, data);
-        if (!rows.length) throw Error("600 条输入没有算出数据，请检查 calc 和预热条数");
-        pass(`算出 ${rows.length} 条`);
-        what = output + " 稳不稳";
-        compare(rows, await src.calc(feed, data), k);
-        pass("两次试算一致");
-        continue;
-      }
-      if (out.past !== false) {
-        const span: Span = [end - (width ? 600 * width : Math.max(600000, k.staleMs)), time + 1];
-        what = output + " 给得全";
-        const { rows, bad, say, recent } = await history(src, feed, span, time, width);
-        if (bad.length) {
-          what = output + " 合规矩";
-          rules(bad, false, rows.length);
-        }
-        pass(say);
-        what = output + " 合规矩";
-        const ids = new Set<string>();
-        for (const [i, x] of rows.entries()) {
-          if (width && x.at >= end) throw Error(`第 ${i + 1} 条 at=${x.at} 尚未走完，请标 final:false`);
-          const id = identity(k, x);
-          if (ids.has(id)) throw Error(`第 ${i + 1} 条 ${id} 重复，请核对翻页边界`);
-          ids.add(id);
-        }
-        pass("字段、时间和身份符合规矩");
-        what = output + " 新不新";
-        const latest = rows.reduce((v, x) => Math.max(v, x.at), -Infinity);
-        if (!rows.length && k.rare) {
-          pass("近期没有记录，没查到新鲜度", null);
-        } else if (width && latest < end - width) {
-          pass("最近一根缺失，已单独询问或仍在收盘后 2 分钟内，无法判断新鲜度", null);
-        } else {
-          if (end - latest - (width ?? 0) > k.staleMs) {
-            throw Error(`最新 at=${rows.length ? latest : "无"}，现在 ${time}，请检查时间单位和取数范围`);
+    src = openSource({
+      version: { module: name, n: report.n, manifest, code }, net: checkNet, allowed, now,
+      inspect(output, batch, groups) {
+        const tape = tapes.get(output);
+        if (!tape) return;
+        for (const [i, rows] of groups.entries()) {
+          if (Array.isArray(rows) && rows.length && !rows.some(row => belongs(row, output))) continue;
+          tape.seen = true;
+          if (Array.isArray(rows) && !rows.length) continue;
+          const text = batch.texts[i]!;
+          tape.bytes += text.length;
+          if (tape.bytes > 8e6 || tape.packets.length >= 1000) {
+            tape.bytes = Infinity;
+            break;
           }
-          pass(`最新 at=${latest}，现在 ${time}`);
+          tape.packets.push({ epoch: batch.epoch, text, now: batch.now });
         }
-        what = output + " 稳不稳";
-        if (out.past === "recent") {
-          pass("只能取最近一批，无法复查同一段", null);
-        } else {
-          const second = await src.past(feed, span);
-          rules(second.bad);
-          compare(rows, second.items.filter((x) => x.final !== false), k, recent);
-          pass("同段走完的数据一致");
-        }
-      }
-      if (!out.live) continue;
-      what = output + " 实时通不通";
-      packets = [];
-      bytes = 0;
-      const live = await sample(src, feed, k, packets, o);
-      if (bytes === Infinity) throw Error("录制超过 8 百万字符或 1000 条，请缩小订阅范围");
-      await replay(box, packets, output);
-      if (live.length) pass(`收到 ${live.length} 条实时数据`);
-      else pass("30 秒内没有收到行情，没查到", null);
-      if (width && out.past !== false && out.past !== "recent") {
-        what = output + " 前后对不对得上";
-        const final = live.find((x) => x.final !== false);
-        if (!final) pass("样本里没有走完的，上线后首次收盘再核对", null);
-        else if (await match(src, feed, final, width, now())) pass("实时收盘和历史一致");
-        else pass("收盘后 2 分钟内历史暂缺，等下次收盘再核对", null);
+      },
+    });
+    const names = Object.keys(manifest.gives);
+    const results = names.map((): Check[] => []);
+    let next = 0;
+    async function worker(source: Source, replayBox: Box) {
+      while (next < names.length && !o.signal.aborted) {
+        const i = next++;
+        await checkOutput(o, source, replayBox, names[i]!, tapes, results[i]!);
+        // draft 在检查途中也按清单顺序显示。
+        report.checks.splice(header, report.checks.length - header, ...results.flat());
       }
     }
-    report.ok = true;
+    const header = report.checks.length;
+    await Promise.all(Array.from({ length: Math.min(4, names.length) }, () => worker(src!, box!)));
+    o.signal.throwIfAborted();
+    report.ok = report.checks.every(c => c.ok !== false);
   } catch (e) {
     report.checks.push({ what, ok: false, say: String(e).slice(0, 2500) });
   } finally {

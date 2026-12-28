@@ -9,16 +9,17 @@ export type Options = {
   http?: (r: HttpAsk) => Promise<HttpReply>;
   log?: (text: string) => void;
   memory?: number;
+  onRead?(batch: Read, groups: unknown[]): void;
 };
-type Live = { output: string; params: Params };
+type Target = { output: string; params: Params };
 type Read = { line: string; epoch: number; texts: string[]; now: number };
 export type Box = {
   load(code: string): Promise<void>;
-  history(a: Live & { from: number; to: number; now: number }): Promise<unknown>;
-  live(a: Live): Promise<unknown>;
+  history(a: Target & { from: number; to: number; now: number }): Promise<unknown>;
+  live(a: Target): Promise<unknown>;
   forget(line: string): void;
   read(a: Read): Promise<unknown[]>;
-  calc(a: { inputs: Record<string, Item[]>; params: Params; now: number }): Promise<unknown>;
+  calc(a: Target & { inputs: Record<string, Item[]>; now: number }): Promise<unknown>;
   close(): Promise<void>;
   readonly gone: Promise<string>;
 };
@@ -154,7 +155,11 @@ export async function openBox(o: Options): Promise<Box> {
     history: a => call("history", a),
     live: a => call("live", a),
     forget(line) { void send({ forget: line }) },
-    read: a => call("read", a, a.texts.length) as Promise<unknown[]>,
+    async read(a) {
+      const groups = await call("read", a, a.texts.length) as unknown[];
+      o.onRead?.(a, groups);
+      return groups;
+    },
     calc: a => call("calc", a),
     async close() { stop("沙箱已被关闭"); await gone },
   };

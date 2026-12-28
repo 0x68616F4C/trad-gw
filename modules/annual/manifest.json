@@ -1,7 +1,8 @@
 {
-  "name":"annual", "title":"资金费率年化与结算间隔", "about":"每次费率按实际间隔单利折算为年百分比，输入的 hours 是每几小时收一次。",
+  "name":"annual", "title":"资金费率年化与结算间隔", "about":"每次费率按实际间隔单利折算为年百分比，hours 给出每几小时收一次。",
   "needs":{"funding":{"kind":"funding@1","before":0}},
   "gives":{
-    "annual":{"kind":"value@1","unit":"% / 年","params":{},"try":{}}
+    "annual":{"kind":"value@1","unit":"% / 年","params":{},"try":{}},
+    "hours":{"kind":"value@1","unit":"小时 / 次","params":{},"try":{}}
   }
 }

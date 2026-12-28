@@ -14,6 +14,7 @@ const feed = { module: "fake", output: "candles", params: { symbol: "A", period:
 for (const [key, out] of Object.entries(manifest.gives)) out.try = key === "candles" ? feed.params : { symbol: "A" };
 calc.gives.spread!.try = {};
 
+const onlyBars = { ...manifest, gives: { candles: manifest.gives.candles! } };
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();
@@ -153,13 +154,13 @@ test("第三批前遇到收盘，检查发现历史与实时不同", async () =>
     "const item = candle(data, at);",
     "const item = candle(data, at); if(extra)item.v.volume++;",
   );
-  const work = m.submit("a", { name: "fake", manifest, code: bad });
+  const work = m.submit("a", { name: "fake", manifest: onlyBars, code: bad });
   await until(() => fake.symbols.includes("A"));
   step(60000);
   fake.tick();
   const result = await work;
   expect(result.live).toBeFalse();
-  expect(result.checks.at(-1)?.say).toMatch(/实时收盘.*历史.*volume/);
+  expect(result.checks.find(c => c.what === "candles 前后对不对得上" && c.ok === false)?.say).toMatch(/实时收盘.*历史.*volume/);
 });
 
 test("上线后才出现第一根走完的数据，核对失败能在 draft 里查到", async () => {
@@ -189,7 +190,7 @@ test("回放使用两份独立 mem，识别依赖全局状态的 read", async ()
     code.replace("const item = candle(data, at);", "const item = candle(data, at); item.v.volume+=count++;");
   const report = await m.submit("a", { name: "fake", manifest, code: bad });
   expect(report.live).toBeFalse();
-  expect(report.checks.at(-1)?.say).toMatch(/read.*原文.*两次读出/);
+  expect(report.checks.find(c => c.what === "candles 实时通不通" && c.ok === false)?.say).toMatch(/read.*原文.*两次读出/);
 });
 
 test("许可收回后，已经启用的模块也不能继续请求历史", async () => {
@@ -268,7 +269,7 @@ test("刚收到实时收盘，历史尚未发布时核对标为未查到", async
     return fake.opens ? { ...reply, body: "[]" } : reply;
   };
   fake.speed(0);
-  const work = m.submit("a", { name: "fake", manifest, code });
+  const work = m.submit("a", { name: "fake", manifest: onlyBars, code });
   await until(() => fake.symbols.includes("A"));
   step(60000);
   fake.tick();

@@ -24,7 +24,7 @@ test.skipIf(process.env.GW_LIVE !== "1")("逐根比对公开行情、Python 均�
     expect(rows.length).toBe(3000);
     const calc = async (name:string) => {
       await load(name);
-      return box.calc({inputs:{bars:rows},params:name==="ema"?{length:20}:{},now});
+      return box.calc({output:name,inputs:{bars:rows},params:name==="ema"?{length:20}:{},now});
     };
     const ema = await calc("ema"), boll = await calc("boll");
     // 独立取固定 250 根一页，避免与模块共享翻页边界和字段转换。

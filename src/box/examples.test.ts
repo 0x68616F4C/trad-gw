@@ -85,11 +85,11 @@ test("OKX 翻页、订阅、逐条翻译、重连和 EMA", async () => {
     }
     const indicator = await run(ema);
     try {
-      const values = await indicator.calc({inputs:{candles},params:{n:14},now:0});
+      const values = await indicator.calc({output:"ema",inputs:{candles},params:{n:14},now:0});
       expect(values).toHaveLength(88);
       expect((values as unknown[])[0]).toEqual({at:13*step,v:{value:7.5}});
       const sample = [1, 2, 3, 8, 4].map((close, at) => ({at, known:at, v:{close}}));
-      expect(await indicator.calc({inputs:{candles:sample},params:{n:3},now:5})).toEqual([
+      expect(await indicator.calc({output:"ema",inputs:{candles:sample},params:{n:3},now:5})).toEqual([
         {at:2,v:{value:2}}, {at:3,v:{value:5}}, {at:4,v:{value:4.5}}
       ]);
     } finally { await indicator.close() }

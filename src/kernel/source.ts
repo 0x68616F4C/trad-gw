@@ -6,7 +6,13 @@ import { listener } from "./issues";
 import { messages, record, rules, valid, type Watch, type Listener } from "./messages";
 export { confirmPast } from "./history";
 export type Version = { module: string; n: number; manifest: Manifest; code: string };
-type Options = { version: Version; allowed: ReadonlySet<string>; net: Net; now(): number };
+type Options = {
+  version: Version;
+  allowed: ReadonlySet<string>;
+  net: Net;
+  now(): number;
+  inspect?(output: string, batch: Parameters<Box["read"]>[0], groups: unknown[]): void;
+};
 export type Source = ReturnType<typeof openSource>;
 
 function checkSay(x: unknown): x is Say {
@@ -38,7 +44,7 @@ export function alarm(now: () => number, run: () => void) {
   return { at, cancel };
 }
 
-export function openSource({ version, allowed, net, now }: Options) {
+export function openSource({ version, allowed, net, now, inspect }: Options) {
   const { module, manifest, n, code } = version;
   // 换版时两个沙箱的 mem 互相独立，各自需要一次 read。
   const gate = { module: module + "@" + n, allowed, goes: manifest.goes ?? { http: [], socket: [] } };
@@ -63,7 +69,12 @@ export function openSource({ version, allowed, net, now }: Options) {
     const child = await openBox({
       exec: [process.execPath, built ? "module" : host],
       reads: built ? [] : [host],
-      http: (ask) => net.http(gate, ask)
+      http: (ask) => net.http(gate, ask),
+      onRead: inspect && ((batch, groups) => {
+        for (const w of watches) {
+          if (w.line === batch.line && w.epoch === batch.epoch) inspect(w.feed.output, batch, groups);
+        }
+      })
     });
     if (closed) {
       await child.close();
@@ -137,7 +148,7 @@ export function openSource({ version, allowed, net, now }: Options) {
 
   async function calc(feed: Feed, inputs: Record<string, Item[]>) {
     spec(feed);
-    const rows = await run((b) => b.calc({ inputs, params: feed.params, now: now() }));
+    const rows = await run((b) => b.calc({ output: feed.output, inputs, params: feed.params, now: now() }));
     if (!Array.isArray(rows)) throw Error("请让 calc 返回数组");
     // 同一时刻之前的输入才可能参与该点的计算，不能让模块自己把 known 写早。
     const lists = Object.values(inputs);
@@ -203,7 +214,7 @@ export function openSource({ version, allowed, net, now }: Options) {
         const end = now();
         const k = rules.get(spec(feed).kind)!;
         const width = spanOf(k, feed.params);
-        const window = width ? live.every + width : Math.max(2 * live.every, k.staleMs);
+        const window = width ? live.every + 2 * width : Math.max(2 * live.every, k.staleMs);
         const { items, bad } = await past(feed, [end - window, end + 1]);
         if (!watches.has(w)) return;
         if (!w.line) {
@@ -284,14 +295,5 @@ export function openSource({ version, allowed, net, now }: Options) {
     await retire();
     await pending?.catch(() => {});
   }
-  return {
-    version,
-    past,
-    follow,
-    calc,
-    close,
-    get gone() {
-      return death.promise;
-    }
-  };
+  return { version, past, follow, calc, close, get gone() { return death.promise; } };
 }

@@ -119,6 +119,7 @@ openBox(o: {
   http?: (r: HttpAsk) => Promise<HttpReply>;   // 模块要上网时，替它去。没给就是不能上网
   log?: (text: string) => void;
   memory?: number;                   // 默认 300 MB
+  onRead?(batch: { line; epoch; texts; now }, groups: unknown[]): void; // 检查时按原文顺序看每条消息的解码结果
 }): Promise<Box>
 
 type Box = {
@@ -126,7 +127,7 @@ type Box = {
   history(a: { output; params; from; to; now }): Promise<unknown>;
   live(a: { output; params }): Promise<unknown>;
   read(a: { line: string; epoch: number; texts: string[]; now }): Promise<unknown[]>;   // 每条消息一组
-  calc(a: { inputs; params; now }): Promise<unknown>;
+  calc(a: { output; inputs; params; now }): Promise<unknown>;
   forget(line: string): void;        // 这条连接没人用了，清掉它的 mem
   close(): Promise<void>;
   readonly gone: Promise<string>;    // 死了，和死因：自己退的、超时、内存超了、被关的
@@ -207,7 +208,7 @@ source.close();  source.gone: Promise<string>
 - 一条连接上的消息只 `read` 一次，结果按 `output` 加 `params` 分给各自的人。没人要的扔掉。
 - 实时来的一条没写 `known`：走完的填 `at + 周期`，没走完的填收到的时间。
 - `lost` 就退订再订，同时当成断过一次。
-- `live: { every }` 的，无周期时每次回看 max(2 × every, staleMs) 毫秒，有周期时回看 every 加一个周期。
+- `live: { every }` 的，无周期时每次回看 max(2 × every, staleMs) 毫秒，有周期时回看 every 加两个周期，保证覆盖上一根的起点。
 
 ```ts
 openHub(o: { store; source(module): Source | null; now }): Hub
@@ -236,7 +237,7 @@ type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number |
 - `query`：没在收的，先取新的再答；在收的，直接答。都写明最新一条是几点的。
 - 换版本：新版先接上，收到东西了才停旧版。30 秒还没收到，就留在旧版并报错。
 
-**算出来的数据不存盘。** 它不是外面的事实，用同样的代码和同样的输入，随时能再算一遍。用到时现算：要哪一段，就往前多取 `before` 条喂进去。输入来了新的，最多每 250 毫秒重算一次最后那几条。`known` 由内核填：用到的输入里最晚的那个。上面断了，下面也写断了，说明在等谁。绕圈的、种类对不上的，接线时就拒绝。
+**算出来的数据不存盘。** 用同样的代码和同样的输入，随时能再算一遍。`calc` 的 `output` 是本次要算的产出名，每次只返回这一样。用到时现算：要哪一段，就往前多取 `before` 条喂进去。输入来了新的，最多每 250 毫秒重算一次最后那几条。`known` 由内核填：用到的输入里最晚的那个。上面断了，下面也写断了，说明在等谁。绕圈的、种类对不上的，接线时就拒绝。
 
 ## 第 4 层　模块，`src/kernel/modules.ts` `src/kernel/check.ts` `src/kernel/permit.ts`
 
@@ -252,7 +253,7 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 
 清单里每样产出多写一项 `try`：拿什么设置去试，比如 `{ "symbol": "BTC-USDT", "period": "1h" }`。
 
-检查，前一样不过就不做后面的：
+清单和装载先后检查，通过后最多同时查 4 样产出。每样内部按下表顺序查，失败只停这一样，其他照查。报告按清单顺序列出，全部通过才能上线。
 
 | 检查 | 怎么查 | 没过时怎么说（写给 AI 看） |
 | --- | --- | --- |
@@ -262,7 +263,7 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 | 合规矩 | 每条都过种类的规矩；没走完的不能冒充走完的；超出所问时间的不要 | 第几条、哪个字段、是什么值 |
 | 新不新 | 最新一条没有过期 | 最新一条是几点的，现在几点 |
 | 稳不稳 | 同一段取两次，走完的都一样。`recent` 的窗口会移动，只取一次，稳定性记没查到 | 哪一条、两次各是多少 |
-| 实时通不通 | 接上，最多等 30 秒，收到 3 批就够。轮询间隔 ≥ 15 秒只等 1 批，种类标了 `rare: true` 表示长期无记录也正常，空历史的新鲜度和只有确认无报错的实时检查记没查到。录下来读两遍，结果一样；`at` 对得上现在这一根 | 收到的原文前 300 个字，和读出来的东西 |
+| 实时通不通 | 接上，最多等 30 秒，收到 3 批就够。轮询间隔 ≥ 15 秒只等 1 批，种类标了 `rare: true` 表示长期无记录也正常，空历史的新鲜度和只有确认无报错的实时检查记没查到。共用连接时按 read 返回的产出名区分原文。录下来读两遍，结果一样；`at` 对得上现在这一根 | 收到的原文前 300 个字，和读出来的东西 |
 | 前后对不对得上 | 实时给的走完的那根，和补来的一样。30 秒里没有走完的，写没查到；上线后头一次走完时再查一次 | 两边各是多少 |
 
 - 每一版都留着，不管过没过。上线的只有一版。退回 = 把后面的收起来，用那一版。
@@ -283,8 +284,10 @@ type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; o
 内核的一生，`src/kernel/main.ts`：
 
 - 同一个 `GW_HOME` 只能有一个内核。用一个独占的 SQLite 锁文件，进程死了锁自动没。
-- 客人连不上就自己把内核拉起来（脱离终端），最多等 3 秒。几个客人同时拉，只有一个成。
+- 除 desk 外，客人连不上就自己把内核拉起来（脱离终端），最多等 3 秒。几个客人同时拉，只有一个成。
 - 客人的 `build` 和内核不一样：请旧内核收尾退出，再起新的。
+- `runKernel(build, ready)` 只在赢得锁、门开始监听后调用一次 `ready()`。应用层在这个回调里起一个 `gw desk`，内核运行期间接法意外退出就补起，内核退出时一起停。
+- desk 不算客人，不启动或替换内核。连不上就退出，连上后等 `client.gone` 再退出。下次 gw 或 gw mcp 启动内核时，由新内核所在进程重新启动 desk。
 - 没有客人、没有一直收，10 分钟后自己退。收到 SIGTERM，1 秒内收尾。
 - 日志一个文件，最多 5 MB，满了留一份旧的。
 
@@ -315,6 +318,7 @@ mouse: { kind: "down" | "move" | "up" | "wheel"; x; y; button; dx?; dy?; shift; 
 // src/desk：界面的接法。内核说开一块、关一块，它去做；哪块还在窗口里，它来说
 type Desk = {
   name: string;
+  env: string[];  // 让 AI 会话转交给 gw mcp 的位置变量名
   open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
   close(where: string): Promise<void>;
   front(where: string): Promise<void>;
@@ -357,6 +361,8 @@ menuGuide(): string            // 讲给 AI 听的说明，从 src/draw 的层�
 | `rollback` `stop` `start` `forget` | start | 退回、停、开、清掉某个会话的标记 |
 | `setting` | block、start | 存取几个设置：用哪家 AI、主题 |
 | `seen` | desk | 哪一格在、哪一格不在 |
+
+`find` 的每个模块有 `versions: { n, ok, at, live }[]`，最近 20 版，新版在前。ok 表示检查通过且未收起，live 表示正在用。顶层 `sessions: { session, marks }[]` 只列还有标记的会话，最近标记的在前。AI 的文字摘要不展开这两项。
 
 `show` 摆一块新的：内核存菜单、分编号，请接法开 `gw block <编号>`，放在说话的那个会话旁边。已经有好几块时，接着最后一块往下排，不把会话挤没。
 

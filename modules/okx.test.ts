@@ -91,12 +91,12 @@ test("短页不停止，跨页不重复，拒绝卡住的游标",async()=>{
   await expect(mod.history(opts,{json:()=>page(1)})).rejects.toThrow("分页");
 });
 
-type Calc = {calc(a:{inputs:Record<string,unknown[]>;params:Params}):Raw[]};
-async function calculate(name:string,prices:number[],length=3) {
+type Calc = {calc(a:{output:string;inputs:Record<string,unknown[]>;params:Params}):Raw[]};
+async function calculate(name:string,prices:number[],length=3,output=name) {
   const m: Calc = Function(await Bun.file(import.meta.dir+"/"+name+"/module.js").text())();
   const bars = prices.map((close,at)=>({at,v:{close}}));
   const funding = prices.map((hours,at)=>({at,v:{hours,rate:0.0001}}));
-  return m.calc({inputs:{bars,funding},params:{length}});
+  return m.calc({output,inputs:{bars,funding},params:{length}});
 }
 test("均线不足 N 根不出值，指数均线先简单平均",async()=>{
   for (const name of ["ma","ema"]) {
@@ -113,6 +113,8 @@ test("布林带用总体方差，年化用每条实际小时数",async()=>{
   expect(await calculate("boll",prices)).toEqual([{at:19,v:{lower:0,mid:2,upper:4}}]);
   const annual = await calculate("annual",[8,4]);
   expect(annual[0]!.v.value).toBeCloseTo(10.95);
+  const hours = await calculate("annual",[8,4],3,"hours");
+  expect(hours.map(x=>x.v.value)).toEqual([8,4]);
   expect(annual[1]!.v.value).toBeCloseTo(21.9);
 });
 
