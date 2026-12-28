@@ -32,9 +32,12 @@ src/store/    SQLite
 src/box/      沙箱，和沙箱里的那一头
 src/net/      替模块上网：请求、长连接
 src/kernel/   供需、模块、块、指和标、门。不许出现交易所的名字和 Rex
+src/menu/     菜单：一块能写什么、写得对不对、怎么讲给 AI 听
 src/draw/     画图。只用标准画布接口，不许出现 Bun、Node、内核、Rex
 src/agent/    MCP、工具、提示词
-src/desk/     fake  rex
+src/term/     把终端当成一块屏幕：放图片、写字、收鼠标和键盘。不认识内核，不许出现 Rex
+src/touchid/  弹系统的指纹窗口
+src/desk/     fake  rex。整个仓库只有 src/desk/rex 能认识 Rex
 src/app/      gw 的几种身份
 test/fake/    假交易所、录好的行情
 ```
@@ -166,4 +169,203 @@ type Layout = { timeAt(x): number; xOf(t): number; paneAt(y): number | null; plo
 
 ---
 
-第 3 层往上的接口，等第 2 层验过了再写在这里。
+## 第 3 层　供需，`src/kernel/source.ts` `src/kernel/hub.ts`
+
+分两半。**一头只管问外面**（source），不知道谁在用、不存东西；**另一头只管谁在用**（hub），不知道沙箱和连接。
+
+```ts
+// source：某个模块的某一版，跑起来的样子 = 沙箱 + 连接 + 规矩
+openSource(o: { version: { module; n; manifest; code }; allowed: ReadonlySet<string>; net: Net; now }): Source
+source.past(feed, span): Promise<{ items: Item[]; bad: string[] }>     // 每条都过了规矩，不合的进 bad
+source.follow(feed, on: { items(items: Item[]); up(); down(why, retryAt); bad(why) }): { stop() }
+source.calc(feed, inputs: Record<string, Item[]>): Promise<Item[]>
+source.close();  source.gone: Promise<string>
+```
+
+- 沙箱要用时才起。没有人 follow、也没有请求在跑，30 秒后退。
+- 一条连接上的消息只 `read` 一次，结果按 `output` 加 `params` 分给各自的人。没人要的扔掉。
+- 实时来的一条没写 `known`：走完的填 `at + 周期`，没走完的填收到的时间。
+- `lost` 就退订再订，同时当成断过一次。
+- `live: { every }` 的，到点就取一小段，对外看起来和长连接一样。
+
+```ts
+openHub(o: { store; source(module): Source | null; now }): Hub
+hub.use(who: string, feed, from: number, on: { past(items, covers); now(items); state(s) }): { more(from); drop() }
+hub.query(who, feed, span): Promise<{ items; covers: Span[]; state: State; asOf: number | null }>
+hub.always(feed, on: boolean)
+hub.changed(module)              // 换了版本或停了
+hub.list(): { feed; key; who: string[]; state: State; always: boolean }[]
+type State = { is: "off" | "filling" | "live" | "down" | "error"; last: number | null; why?: string; retryAt?: number }
+```
+
+一份数据从开到停：
+
+```
+有人要 → 接上实时，先扣住 → 看缺哪几段，一段段补 → 合起来放行 → live
+断了   → down，还给看旧的，写明停在几点 → 重连 → 从断的那一刻补起 → live
+没人用 → 等 30 秒 → 停 → off
+```
+
+- 走完的才存盘，没走完的最新一条只放内存，新来的人也能拿到它。
+- **收过的范围只在真的收过时才写**：补来的，按问的那段写；实时的，走完一条写一条。断线那段不写，补上了才写。
+- `past: false` 的（盘口、爆仓）补不回来，断的那段就留空。
+- 只留现在的种类（`price@1` `book@1`）不存盘，除非标了一直收（第 2 步再做）。
+- 同一份数据，每个人每秒最多收 10 次；按身份合并，成交不能丢，攒一批给。
+- `query`：没在收的，先取新的再答；在收的，直接答。都写明最新一条是几点的。
+- 换版本：新版先接上，收到东西了才停旧版。30 秒还没收到，就留在旧版并报错。
+
+**算出来的数据不存盘。** 它不是外面的事实，用同样的代码和同样的输入，随时能再算一遍。用到时现算：要哪一段，就往前多取 `before` 条喂进去。输入来了新的，最多每 250 毫秒重算一次最后那几条。`known` 由内核填：用到的输入里最晚的那个。上面断了，下面也写断了，说明在等谁。绕圈的、种类对不上的，接线时就拒绝。
+
+## 第 4 层　模块，`src/kernel/modules.ts` `src/kernel/check.ts` `src/kernel/permit.ts`
+
+```ts
+openModules(o: { store; net; approve: Approver; now }): Modules
+modules.propose(who, { name; title; hosts: string[]; why }): Promise<{ ok: boolean; say: string }>
+modules.submit(who, { name; manifest; code }): Promise<Report>          // 过了就上线
+modules.draft(name): 最近一版的代码、清单、检查结果、最近的错误
+modules.list(); modules.rollback(who, name, n); modules.stop(who, name); modules.start(who, name)
+type Approver = (ask: { module; title; hosts; why }) => Promise<"yes" | "no" | "cannot">
+type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; ok: boolean | null; say: string }[] }   // ok 是 null：没查到，写明为什么
+```
+
+清单里每样产出多写一项 `try`：拿什么设置去试，比如 `{ "symbol": "BTC-USDT", "period": "1h" }`。
+
+检查，前一样不过就不做后面的：
+
+| 检查 | 怎么查 | 没过时怎么说（写给 AI 看） |
+| --- | --- | --- |
+| 清单 | 名字只能小写字母、数字和 `-`；取数据的和算的不能兼得；种类都认识；要去的地方都批准了 | 哪一项、现在是什么、该是什么 |
+| 装得上 | 放进沙箱执行一次，该有的函数都有 | 带行号 |
+| 给得全 | 要 600 条，按周期数一数。少了就是没翻页或者翻早了 | “要了 600 根，只给了 100 根，像是没翻页” |
+| 合规矩 | 每条都过种类的规矩；没走完的不能冒充走完的；超出所问时间的不要 | 第几条、哪个字段、是什么值 |
+| 新不新 | 最新一条没有过期 | 最新一条是几点的，现在几点 |
+| 稳不稳 | 同一段取两次，走完的都一样 | 哪一条、两次各是多少 |
+| 实时通不通 | 接上，最多等 30 秒，收到 3 批就够。录下来读两遍，结果一样；`at` 对得上现在这一根 | 收到的原文前 300 个字，和读出来的东西 |
+| 前后对不对得上 | 实时给的走完的那根，和补来的一样。30 秒里没有走完的，写没查到；上线后头一次走完时再查一次 | 两边各是多少 |
+
+- 每一版都留着，不管过没过。上线的只有一版。退回 = 把后面的收起来，用那一版。
+- 5 分钟里崩 3 次，停掉这个模块并写明原因。
+- 一次只弹一个批准窗口，其余排队。批准的域名写进许可表和事件表。没批准的那次，什么都不留。
+
+## 第 5 层　门，`src/door` `src/kernel/`
+
+`src/door` 是两头共用的：消息的类型、客人那一头的连接。内核那一头在 `src/kernel/door.ts`。一行一条 JSON，本机 socket 文件，权限 600，放在 `GW_HOME`（默认 `~/.gateway`）里。
+
+- 客人先说 `hello { as: "block" | "agent" | "desk" | "start"; build; where?; block?; read? }`，内核答 `welcome { build }`。
+- 其余是一问一答 `{ id, do, … } → { id, ok } | { id, err }`，加上内核主动推的（`menu` `past` `now` `state` `marks` `open` `close` `front`），见 arch.md 第 7 节。
+- 什么身份能做什么，写成一张表。`agent` 带 `read` 的只能看。没有任何身份能批准、退回，除了 `start`（用户自己在“开始”页里点）；批准一律走 Approver。
+- 块：`src/kernel/blocks.ts`。菜单先验再存：层和种类对得上、同一格单位一样、没有多余的字段。改一次存一版。
+- 块不在窗口里（接法说的）就不给它数据、也不算有人在用；回来了接着给。
+- 指和标：`src/kernel/notes.ts`。标记里的字写了数字就退回；`{open} {high} {low} {close} {value} {change}` 由内核填，存的是原话加位置，显示时现填。
+
+内核的一生，`src/kernel/main.ts`：
+
+- 同一个 `GW_HOME` 只能有一个内核。用一个独占的 SQLite 锁文件，进程死了锁自动没。
+- 客人连不上就自己把内核拉起来（脱离终端），最多等 3 秒。几个客人同时拉，只有一个成。
+- 客人的 `build` 和内核不一样：请旧内核收尾退出，再起新的。
+- 没有客人、没有一直收，10 分钟后自己退。收到 SIGTERM，1 秒内收尾。
+- 日志一个文件，最多 5 MB，满了留一份旧的。
+
+---
+
+## 第 6 层　界面，`src/term` `src/desk` `src/touchid`
+
+```ts
+// src/term：把终端当成一块屏幕
+openTerm(o?: { input?; output?; env? }): Promise<Term>
+type Term = {
+  size(): { cols; rows; w; h; cell: { w; h } };      // w、h 是真的像素
+  look(): { dark: boolean; bg: string; fg: string };
+  on(what: "resize" | "look" | "key" | "mouse" | "paste" | "close", f): () => void;
+  picture(rgba: Uint8Array, w: number, h: number, at?: { col; row; cols; rows }): Promise<void>;   // 换图不闪
+  text(row: number, runs: { s: string; fg?; bg?; bold?; dim?; under? }[]): void;                    // 中文算两格宽
+  title(s: string): void;  status(s: "working" | "blocked" | "idle", msg?: string): void;           // OSC 7501
+  resume(argv: string[]): void;                                                                    // OSC 7577
+  close(): void;
+};
+mouse: { kind: "down" | "move" | "up" | "wheel"; x; y; button; dx?; dy?; shift; alt }                // x、y 是像素
+```
+
+- 图片走 Kitty 图片协议。鼠标用像素坐标（1016），不支持就按格子算。
+- 退出、崩了、被 Ctrl-C，都要把终端恢复原样。
+
+```ts
+// src/desk：界面的接法。内核说开一块、关一块，它去做；哪块还在窗口里，它来说
+type Desk = {
+  name: string;
+  open(o: { argv: string[]; label: string; beside?: string; side?: "right" | "below" }): Promise<string>;   // 回它在哪（where）
+  close(where: string): Promise<void>;
+  front(where: string): Promise<void>;
+  watch(f: (where: string, here: boolean) => void): () => void;     // 有变化才说
+  badge(where: string, s: "blocked" | "none", msg?: string): Promise<void>;
+  here(env: Record<string, string | undefined>): string | null;     // 我在哪一格
+};
+```
+
+```ts
+// src/touchid
+touchId: Approver      // 弹 Mac 的指纹窗口，没指纹时可以用 Mac 密码。窗口上的字由内核给
+```
+
+---
+
+## 菜单，`src/menu`
+
+```ts
+type Menu =
+  | { block: "chart"; title: string; panes: { layers: { as: string; feed: Feed }[] }[] }
+  | { block: "book"; title: string; feed: Feed }
+  | { block: "table"; title: string; feed: Feed };
+checkMenu(menu: unknown, look: (feed: Feed) => { kind: string; unit: string } | string): Menu   // 不对就抛错，写明能填什么。look 回字符串就是“为什么没有这份数据”
+menuGuide(): string            // 讲给 AI 听的说明，从 src/draw 的层登记表自动生成，不手写
+```
+
+## 门里能做的事
+
+| `do` | 谁能 | 做什么 |
+| --- | --- | --- |
+| `find` | 都能 | 模块和它们给什么、每份数据的状态、有哪些块、哪块在 `where` 旁边、最近的选区 |
+| `query` | 都能 | 一份数据的一段，直接给条目和收过的范围。怎么写成话，是 agent 那边的事 |
+| `draft` | 都能 | 一个模块最近一版的代码、检查、错误 |
+| `propose` `write` `show` `mark` `switch` | agent（不带 read）、start | 见第 7 层 |
+| `use` `drop` `more` `pick` | block | 要数据、选一段 |
+| `open` | block、start | 请界面开一格：argv、放在谁旁边。会话就是这样开的，内核不知道那是什么程序 |
+| `rollback` `stop` `start` `forget` | start | 退回、停、开、清掉某个会话的标记 |
+| `setting` | block、start | 存取几个设置：用哪家 AI、主题 |
+| `seen` | desk | 哪一格在、哪一格不在 |
+
+`show` 摆一块新的：内核存菜单、分编号，请接法开 `gw block <编号>`，放在说话的那个会话旁边。已经有好几块时，接着最后一块往下排，不把会话挤没。
+
+## 第 7 层　给 AI 用的，`src/agent`
+
+```
+src/agent/mcp.ts        标准输入输出上的 MCP，答得了 2025-06-18 和 2026-07-28 两代
+src/agent/tools.ts      九个工具：名字、说明、收什么、怎么转成门里的一问、怎么写成话
+src/agent/words.ts      把数据写成话：价格、时间、单位；最多 8,000 个字
+src/agent/prompts/*.md  底线、取数据的写法、算的写法、摆块的写法、挑毛病
+src/agent/launch.ts     怎么开一个 Claude Code 或 Codex：找得到吗、登录了吗、命令怎么拼
+```
+
+- 工具照 arch.md 第 16、17 节，字句照第 19 节的草稿。`find query guide draft propose write show mark switch`，`--read` 只留 `find query guide draft`。
+- 一次调用最多 45 秒，到 40 秒还没好就回“还在查，用 draft 看结果”。
+- `query` 带 `save: true`：写成 CSV 放 `GW_HOME/tmp`，回路径、列名、条数、从几点到几点。一天后内核清掉。
+- 每次都写明最新一条是几点的；没在收的、旧了的、那段没收过的，写在最前面。
+- 会话里自带的工具一个不关；沙箱和问不问，跟着用户自己的设置，不加任何开关。
+- 只把网关的工具事先放行：Claude Code 用 `--allowedTools mcp__gateway`，Codex 用 `default_tools_approval_mode="approve"`。
+
+## 第 8 层　`gw`，`src/app`
+
+| 身份 | 做什么 |
+| --- | --- |
+| `gw` | 开始页。先确认内核在跑 |
+| `gw block N` | 画第 N 块，收鼠标键盘 |
+| `gw mcp [--read]` | 给 AI 用 |
+| `gw kernel` `gw module` `gw desk` | 自己起的，用户不用管 |
+
+**开始页**：认出 AI → 点选项（交易所、币、周期）→ 下面的话跟着变，能改 → 回车 → 按指纹 → 旁边开出会话 → 这一格显示 AI 写到哪、检查过了几样 → 上线后这一格自己变成图。以后再打开，显示有哪些块和模块，点一下回到那块。
+
+选项来自 `src/app/starters/*.json`：每家交易所一份，写明中文名、去哪几个域名、有哪些币、模块叫什么。
+
+**图块**：滚轮缩放（以鼠标为中心），横滚或按住空格拖是平移，拖一下是选一段，回车拿选中的那段去问，Esc 取消，`0` 回到最新。往左看到没有数据的地方，自动去补更早的。内核断了：停在最后一帧，写明断了，连上再接着画。
+
+**打包**：`bun run build` 出一个文件 `dist/gw`，里面有画图库、指纹小程序、提示词、选项。必须带 `--no-compile-autoload-bunfig --no-compile-autoload-dotenv`。

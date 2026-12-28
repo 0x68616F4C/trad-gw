@@ -38,6 +38,8 @@ export type Output = {
   /** 单位，值是一个数的种类要写。带周期的写全，比如“% / 8 小时” */
   unit?: string;
   params: Record<string, ParamSpec>;
+  /** 上线前拿什么设置去试，比如 { symbol: "BTC-USDT", period: "1h" } */
+  try?: Params;
 };
 
 /** 一个设置能填什么：任意文字、任意数、几个里选一个。带默认值的可以不填 */
