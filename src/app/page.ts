@@ -33,6 +33,8 @@ export class Page {
   scroll=0;
   editor?:Editor;
   private rows:Run[][]=[];
+  private expanded="";
+  private reading?:number;
   private hits:Hit[]=[];
   private previous:string[]=[];
   private body=0;
@@ -62,15 +64,36 @@ export class Page {
     this.line([{s:"─".repeat(this.cols),fg:this.muted}]);
   }
   line(runs:Run[]=[]){this.rows.push([{s:" ".repeat(this.margin)},...runs])}
-  note(s:string,fg?:string,bold=false){
+  private *wrap(s:string,cols=this.cols){
     let line="",n=0;
-    for(const a of split(s)){
-      if(n+width(a)>this.cols){this.line([{s:line,fg,bold}]);line="";n=0}
+    for(const {segment:a} of segments.segment(s)){
+      if(n+width(a)>cols){yield line;line="";n=0}
       n+=width(a);line+=a;
     }
-    this.line([{s:line,fg,bold}]);
+    yield line;
   }
-  buttons(label:string,items:string[],selected:number,choose:(i:number)=>void){
+  note(s:string,fg?:string,bold=false){
+    for(const line of this.wrap(s))this.line([{s:line,fg,bold}]);
+  }
+  warning(name:string,text:string){
+    const clean=text.replace(/[\p{Cc}\p{Cf}]/gu," ");
+    const lines=this.wrap(clean);
+    const first=lines.next().value!;
+    const second=lines.next().value;
+    if(second===undefined||lines.next().done)return this.note(clean,this.warn);
+    const key=name+"\n"+text;
+    const open=this.expanded===key;
+    const left=this.cols-6;
+    const focus=this.focus===this.hits.length;
+    this.hits.push({row:this.rows.length,left,right:this.cols,press:()=>{this.expanded=open?"":key}});
+    const head=this.wrap(first,left-1).next().value!;
+    this.line([{s:head+" ".repeat(left-width(head)),fg:this.warn},
+      {s:open?" 收起 ":" 展开 ",fg:this.accent,bold:focus,under:focus}]);
+    const rest=clean.slice(head.length);
+    if(open)this.note(rest,this.warn);
+    else this.note(this.wrap(rest,this.cols-1).next().value+"…",this.warn);
+  }
+  buttons(label:string,items:string[],selected:number,choose:(i:number)=>void,hint=""){
     let left=label?10:0;
     const initial=left;
     this.line(label?[{s:label+" ".repeat(10-width(label)),fg:this.muted}]:[]);
@@ -94,6 +117,13 @@ export class Page {
       this.rows.at(-1)!.push({s:" "+text+" ",bold:focus||selected===i,under:focus,
         bg:selected===i?this.accent:undefined,fg:selected===i?this.ink:focus?this.accent:undefined},{s:" "});
       left+=w+1;
+      if(i===0&&hint){
+        const s=hint+"   ";
+        if(left+width(s)<=this.cols){
+          this.rows.at(-1)!.push({s,fg:this.muted});
+          left+=width(s);
+        }else this.note(hint,this.muted);
+      }
     }
   }
   field(e:Editor){
@@ -127,15 +157,31 @@ export class Page {
     if(index<0||lastOnly&&index!==this.hits.length-1)return;
     this.editor=undefined;
     this.focus=index;
+    this.reading=undefined;
     this.press();
     const editor=this.editor as Editor|undefined;
     if(editor)editor.pos=this.offsets.findLastIndex(p=>p.row<row||p.row===row&&p.col<=col);
   }
   get last(){return this.focus===this.hits.length-1}
-  press(){this.hits[this.focus]?.press()}
+  press(){
+    if(this.reading!==undefined){this.reading=undefined;return}
+    this.hits[this.focus]?.press();
+  }
   move(by:number){
     const n=this.hits.length;
-    if(n)this.focus=(this.focus+by+n)%n;
+    if(!n||!by)return;
+    const next=this.focus+by;
+    const target=this.hits[next]?.row??(by>0?this.rows.length-1:0);
+    // 报错可能比整屏还长，翻到下一项前先让中间的文字可见。
+    const edge=this.scroll+(by>0?this.body-1:0);
+    const distance=(target-edge)*by;
+    const step=Math.max(1,this.body-2);
+    if(distance>step||distance>0&&!this.hits[next]){
+      this.reading=edge+by*Math.min(step,distance);
+      return;
+    }
+    this.reading=undefined;
+    this.focus=(next+n)%n;
   }
   end(message:string,hint:string){
     const {rows}=this.term.size();
@@ -146,7 +192,7 @@ export class Page {
     const available=Math.max(1,Math.min(rows-bottom.length,this.rows.length+1));
     this.body=available;
     this.focus=Math.min(this.focus,Math.max(0,this.hits.length-1));
-    const at=this.cursor||this.hits[this.focus]?.row||0;
+    const at=Math.min(this.rows.length-1,this.cursor||(this.reading??this.hits[this.focus]?.row??0));
     this.scroll=Math.max(0,Math.min(this.rows.length-available,at,Math.max(this.scroll,at-available+1)));
     for(let i=0;i<rows;i++){
       const line=(i>=available?bottom[i-available]:this.rows[i+this.scroll])??[];

@@ -149,8 +149,8 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     message="已停止等待，会话和检查仍可继续。可选择自带 OKX。";
   }
   function form(){
-    page.buttons("方式",names,ai,select);
-    labels.forEach((s,i)=>page.note("          "+s,ready[i]?page.accent:page.muted));
+    page.buttons("谁来写",names,ai,select);
+    labels.forEach((s,i)=>{if(!ready[i])page.note("          "+s,page.muted)});
     page.line();
     page.buttons("交易所",choices.map(m=>m.title),choices.indexOf(market),i=>exchange(choices[i]!));
     if(t.size().rows>=24)page.line();
@@ -169,7 +169,9 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     }
     page.line();
     if(tracking)page.buttons("",["停止等待"],0,cancel);
-    else page.buttons("",[ai===2?"确认并检查":"确认并发送","已有行情"],0,i=>i?void run(async()=>{await refresh(true);screen(true)}):void run(send));
+    else page.buttons("",[ai===2?"确认并检查":"确认并发送","已有行情"],0,
+      i=>i?void run(async()=>{await refresh(true);screen(true)}):void run(send),
+      "会请你按一次指纹");
   }
   function manage(){
     page.buttons("",["新建行情","刷新"],0,i=>i?void run(()=>refresh(true)):screen(false));
@@ -177,7 +179,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     if(!found.modules.length)page.note("还没有模块",page.muted);
     for(const m of found.modules){
       page.note(m.name+"  ·  "+(m.n?"第 "+m.n+" 版":"未上线")+"  ·  "+(m.live?"运行中":"已停"));
-      for(const err of m.errors)page.note(err,page.warn);
+      for(const err of m.errors)page.warning(m.name,err);
       const prev=m.versions.find(v=>v.ok&&v.n<(m.n??0));
       if(m.n)page.buttons("",prev?[m.live?"停用":"启用","退回上一版"]:[m.live?"停用":"启用"],-1,i=>void run(async()=>{
         const name=m.name;
@@ -199,7 +201,7 @@ export async function start(c:Client,t:Term,{home,path,env}:Options){
     for(const {feed,state,who,always} of found.feeds){
       page.note([feed.module,feed.output,...Object.values(feed.params),states[state.is]].join("  "));
       page.note([always?"一直收":"",...who].filter(Boolean).join("、")||"无人使用",page.muted);
-      if(state.why)page.note(state.why,page.warn);
+      if(state.why)page.warning(JSON.stringify(feed),state.why);
     }
     if(!found.sessions.length)return;
     page.line();page.note("清除标记  ·  选择或输入会话编号",page.accent,true);
