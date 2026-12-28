@@ -1,5 +1,7 @@
 import { num, type Brush } from "./types";
 export const bars: Brush = {
+  name: "柱状图",
+  about: "从零轴画出数值的正负和大小",
   kinds: ["value@1"],
   point(r) {
     const value = num(r, "value");

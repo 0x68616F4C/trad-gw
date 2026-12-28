@@ -1,5 +1,7 @@
 import { num, type Brush } from "./types";
 export const candles: Brush = {
+  name: "K 线",
+  about: "显示开、高、低、收四价",
   kinds: ["candle@1"],
   point: (r) => ({
     at: r.at,

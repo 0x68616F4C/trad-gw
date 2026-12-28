@@ -1,9 +1,11 @@
 import { num, type Brush } from "./types";
 import { compact } from "./scale";
 export const volume: Brush = {
+  name: "成交柱",
+  about: "可见记录都有成交额时画成交额，否则画成交量",
   kinds: ["candle@1"],
-  point(r) {
-    const value = num(r, "volume");
+  point(r, turnover) {
+    const value = num(r, turnover ? "turnover" : "volume");
     return { at: r.at, low: 0, high: value, value, open: num(r, "open"), end: num(r, "close") };
   },
   paint({ g, c, x, y, step, pixel }, rows) {

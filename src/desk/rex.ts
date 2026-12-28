@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Desk } from "./index";
 
 const block = /^block:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const sessionId = /^session:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const cmd = ["rex", "--autostart=false"];
 const invalid = () => new Error("无法识别 Rex 的返回值，请检查版本和会话");
 
@@ -12,6 +13,7 @@ function object(v: unknown): Record<string, unknown> {
 
 export function placed(data: unknown) {
   const { blocks } = object(data);
+  if (blocks === null) return new Set<string>();
   if (!Array.isArray(blocks)) throw invalid();
   const ids = new Set<string>();
   for (const item of blocks) {
@@ -32,11 +34,13 @@ async function call(args: string[], signal?: AbortSignal) {
   return object(JSON.parse(out));
 }
 
-async function* events(session: string, signal: AbortSignal) {
-  const p = Bun.spawn([...cmd, "events", "-s", session, "--json"], {
+async function* events(signal: AbortSignal) {
+  const p = Bun.spawn([...cmd, "events", "--json"], {
     stdout: "pipe", stderr: "ignore", signal,
   });
   try {
+    // 全局订阅没有首条握手事件，启动后再核对一次，包括重连期间的变化。
+    yield "";
     const decoder = new TextDecoder();
     for await (const bytes of p.stdout) yield decoder.decode(bytes, { stream: true });
   } finally {
@@ -54,7 +58,9 @@ export function observe(
   const { signal } = controller;
   let last: Set<string> | undefined;
   async function sync() {
-    const next = await snapshot(signal);
+    let next = await snapshot(signal);
+    // 两个会话的快照可能恰好跨过一次移动。确认真的消失才通知离开。
+    if (last && [...last].some(id => !next.has(id))) next = await snapshot(signal);
     if (last && !signal.aborted) {
       for (const id of last) if (!next.has(id)) notify(id, false);
       for (const id of next) if (!last.has(id)) notify(id, true);
@@ -74,14 +80,18 @@ export function observe(
           if (signal.aborted) return;
           const lines = (pending + chunk).split("\n");
           pending = lines.pop()!;
-          // 订阅成功会收到自己的 client_connected，这时再取快照才不会漏掉连接期间的变化。
-          let changed = false;
+          let changed = first;
+          first = false;
           for (const line of lines) {
             const msg = object(JSON.parse(line));
+            if (msg.type === "session_created" || msg.type === "session_destroyed") {
+              changed = true;
+              continue;
+            }
             if (msg.type !== "session_event") continue;
-            const event = object(object(msg.payload).event);
-            if (first || event.type === "session_view_changed") changed = true;
-            first = false;
+            const payload = object(msg.payload);
+            const event = object(payload.event);
+            if (event.type === "session_view_changed") changed = true;
           }
           if (changed) {
             await sync();
@@ -99,58 +109,137 @@ export function observe(
   return () => controller.abort();
 }
 
-export function rexDesk(session = process.env.REX_SESSION || process.env.REX_BLOCK): Desk {
-  if (!session) throw new Error("请从 Rex 中启动，或传入会话编号");
-  // 启动格子也可能被关，先记下它所属的会话，回退开页时仍能准确定位。
-  if (block.test(session)) {
-    const p = Bun.spawnSync([...cmd, "api", "call", "-s", session, "session.view"]);
-    if (!p.success) throw new Error("找不到启动格子，请从 Rex 会话中重新启动");
-    const id = object(JSON.parse(p.stdout.toString())).session_id;
-    if (typeof id !== "string" || !id.startsWith("session:")) throw invalid();
-    session = id;
+async function sessions(signal?: AbortSignal) {
+  const { sessions } = await call(["api", "call", "session.list"], signal);
+  if (sessions === null) return [];
+  if (!Array.isArray(sessions)) throw invalid();
+  return sessions.map(row => {
+    const { session_id } = object(row);
+    if (typeof session_id !== "string" || !sessionId.test(session_id)) throw invalid();
+    return session_id;
+  });
+}
+
+function api(id: string, method: string, args: Record<string, string>, signal?: AbortSignal) {
+  if (!block.test(id) && !sessionId.test(id)) throw invalid();
+  return call(["api", "call", "-s", id, method, JSON.stringify(args)], signal);
+}
+
+function array(data: unknown) {
+  if (data === null) return [];
+  if (!Array.isArray(data)) throw invalid();
+  return data.map(object);
+}
+
+function view(data: unknown) {
+  const { windows, active_window_id } = object(data);
+  const ids = new Set<string>();
+  let focus: string | undefined;
+  for (const w of array(windows)) {
+    if (w.window_id === active_window_id && typeof w.focused_block_id === "string")
+      focus = w.focused_block_id;
+    for (const layer of array(w.layers)) {
+      for (const { block_id } of array(layer.blocks)) {
+        if (typeof block_id !== "string" || !block.test(block_id)) throw invalid();
+        ids.add(block_id);
+      }
+    }
   }
-  const target = ["-s", session];
-  const api = (method: string, args: Record<string, string>, signal?: AbortSignal) =>
-    call(["api", "call", ...target, method, JSON.stringify(args)], signal);
-  const snapshot = async (signal?: AbortSignal) => placed(await api("session.list_blocks", {}, signal));
+  return { ids, focus };
+}
+
+export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION): Desk {
+  const recent = new Set<string>();
+  function active(id: string) {
+    recent.delete(id);
+    recent.add(id);
+  }
+  if (start && block.test(start)) {
+    const p = Bun.spawnSync([...cmd, "api", "call", "-s", start, "session.view"]);
+    if (p.success) {
+      const id = object(JSON.parse(p.stdout.toString())).session_id;
+      if (typeof id === "string" && sessionId.test(id)) active(id);
+    }
+  } else if (start && sessionId.test(start)) active(start);
+
+  async function current(signal?: AbortSignal) {
+    const ids = await sessions(signal);
+    for (const id of recent) if (!ids.includes(id)) recent.delete(id);
+    return ids;
+  }
+  let focused: Map<string, string | undefined> | undefined;
+  async function snapshot(signal?: AbortSignal) {
+    const ids = await current(signal);
+    const groups = await Promise.all(ids.map(async id => view(await api(id, "session.view", {}, signal))));
+    const all = new Set<string>();
+    const next = new Map<string, string | undefined>();
+    for (const [i, group] of groups.entries()) {
+      const sid = ids[i]!;
+      // 改标签和后台开页也会触发视图事件，只有焦点变化算切到这个会话。
+      if (focused && group.focus && group.focus !== focused.get(sid)) active(sid);
+      next.set(sid, group.focus);
+      for (const id of group.ids) all.add(id);
+    }
+    focused = next;
+    return all;
+  }
+  const watchers = new Set<Parameters<Desk["watch"]>[0]>();
+  let stop: (() => void) | undefined;
   const labels = new Map<string, string>();
   return {
     name: "rex",
     here(env) { return env.REX_BLOCK && block.test(env.REX_BLOCK) ? env.REX_BLOCK : null; },
     async open({ argv, label, beside, side = "right" }) {
       if (!argv[0]) throw new Error("请在 argv 里指定要运行的程序");
-      const run = [...target, "--json", "--focus=false", "--shell=none", "--label=" + label, "--", ...argv];
+      const run = ["--json", "--focus=false", "--shell=none", "--label=" + label, "--", ...argv];
       let output;
-      if (beside && block.test(beside) && (await snapshot()).has(beside)) {
+      if (beside && block.test(beside)) {
         try {
-          output = await call(["split", "-b", beside, "--split", side, ...run]);
+          output = await call(["split", "-s", beside, "-b", beside, "--split", side, ...run]);
         } catch (err) {
           if ((await snapshot()).has(beside)) throw err;
         }
       }
-      output ??= await call(["run", ...run]);
+      if (!output) {
+        const ids = await current();
+        const id = [...recent].at(-1) ?? ids.at(-1);
+        if (!id) throw Error("请先打开一个会话再开图");
+        output = await call(["run", "-s", id, ...run]);
+      }
       const ids = output.block_ids;
       if (!Array.isArray(ids) || typeof ids[0] !== "string" || !block.test(ids[0])) throw invalid();
       return ids[0];
     },
     async close(id) {
-      await api("block.close", { block_id: id });
+      await api(id, "block.close", { block_id: id });
       labels.delete(id);
     },
-    async front(id) { await api("session.focus_block", { block_id: id }); },
-    watch(f) { return observe(signal => events(session, signal), snapshot, f); },
+    async front(id) { await api(id, "session.focus_block", { block_id: id }); },
+    watch(f) {
+      watchers.add(f);
+      stop ??= observe(events, snapshot, (id, here) => {
+        for (const listener of watchers) listener(id, here);
+      });
+      return () => {
+        watchers.delete(f);
+        if (!watchers.size) {
+          stop?.();
+          stop = undefined;
+        }
+      };
+    },
     async badge(id, state, msg) {
       // 进程状态只能由格子内的程序写，用格子标签给外部调用者显示提醒。
       if (!labels.has(id)) {
         if (state === "none") return;
-        const { blocks } = await api("session.list_blocks", {});
-        if (!Array.isArray(blocks)) throw invalid();
-        const old = blocks.find(b => object(b).block_id === id);
+        const { blocks } = await api(id, "session.list_blocks", {});
+        if (!placed({ blocks }).has(id)) throw Error("请先把格子放回窗口再改标签");
+        const old = array(blocks).find(b => b.block_id === id);
         const label = object(old).label;
         labels.set(id, typeof label === "string" ? label : "");
       }
       const label = state === "none" ? labels.get(id)! : "⏳ " + (msg || "等你批准");
-      await api("session.set_block_label", { block_id: id, label });
+      await api(id, "session.set_block_label", { block_id: id, label });
       if (state === "none") labels.delete(id);
     },
   };

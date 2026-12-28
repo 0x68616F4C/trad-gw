@@ -30,14 +30,17 @@ export function prepare(
     else covers.push([left, right]);
   }
   // 不把两段覆盖之间的空白当成周期。孤立记录只占到该段末尾。
+  let turnover = l.as === "volume" && covers.length > 0;
   let period = Infinity,
     single = Infinity,
     j = 0;
   for (const [a, b] of covers) {
     let prev: number | undefined;
     while (j < items.length && items[j]!.at < b) {
-      const at = items[j++]!.at;
+      const item = items[j++]!;
+      const at = item.at;
       if (at < a) continue;
+      if (turnover && !Number.isFinite(item.v.turnover)) turnover = false;
       if (prev !== undefined && at > prev) period = Math.min(period, at - prev);
       if (prev === undefined) single = Math.min(single, b - at);
       prev = at;
@@ -58,11 +61,11 @@ export function prepare(
   for (const [a, b] of covers) {
     const rows: Point[] = [];
     let col = -Infinity;
-    while (i < items.length && l.items[i]!.at < b) {
+    while (i < items.length && items[i]!.at < b) {
       const item = items[i++]!;
       if (item.at < a) continue;
       if (item.at + period > b && b < to) ends.set(item.at, b);
-      const r = brush.point(item);
+      const r = brush.point(item, turnover);
       latest = r;
       if (hover === undefined || (hover >= item.at && hover < Math.min(b, item.at + period))) read = r;
       let p = r;
@@ -89,6 +92,7 @@ export function prepare(
     }
     if (rows.length) groups.push(rows);
   }
-  return { l, brush, groups, covers, lo, hi, read, latest, step, center };
+  const measure = l.as === "volume" ? (latest && turnover ? "成交额" : "成交量") : undefined;
+  return { l, measure, brush, groups, covers, lo, hi, read, latest, step, center };
 }
 export type Series = ReturnType<typeof prepare>;

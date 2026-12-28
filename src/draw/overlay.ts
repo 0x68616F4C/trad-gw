@@ -52,7 +52,7 @@ export function legend(
     }
     x += w + gap;
   }
-  for (const [i, { l, brush, read: r }] of series.entries()) {
+  for (const [i, { l, measure, brush, read: r }] of series.entries()) {
     const color = colors[i]!;
     if (l.as === "candles" && r) {
       if (p.w > 540) put(stamp(r.at), c.muted, 16);
@@ -73,7 +73,8 @@ export function legend(
         g.fillRect(x, y - 1, 14, 2);
         x += 20;
       }
-      put(l.name, c.muted);
+      if (measure) put(measure, c.muted);
+      if (!measure || (l.name !== "成交量" && l.name !== "成交额")) put(l.name, c.muted);
       if (!r) put("—", c.muted);
       else for (const v of brush.read(r, fmt)) put(v, l.as === "line" || l.as === "band" ? color : c.ink);
       x += 12;

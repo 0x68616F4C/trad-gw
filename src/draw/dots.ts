@@ -1,5 +1,7 @@
 import { num, type Brush } from "./types";
 export const dots: Brush = {
+  name: "散点",
+  about: "按价格标出成交或爆仓，大小代表数量",
   kinds: ["trade@1", "liquidation@1"],
   point(r) {
     const value = num(r, "price"),

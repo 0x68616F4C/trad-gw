@@ -33,3 +33,30 @@ test("半行、重复事件、掉线期间关掉、重连后放回、退订", as
   stop();
   expect(seen).toEqual([false, true]);
 });
+
+test("全局会话增删，移动格子不中断", async () => {
+  let ids: string[] = [];
+  let moving = false;
+  const seen: boolean[] = [];
+  const done = Promise.withResolvers<void>();
+  async function* stream() {
+    yield '{"type":"session_created"}\n';
+    ids = [id];
+    yield '{"type":"session_created"}\n';
+    moving = true;
+    yield '{"type":"session_event","payload":{"event":{"type":"session_view_changed"}}}\n';
+    ids = [];
+    yield '{"type":"session_destroyed"}\n';
+    done.resolve();
+  }
+  const stop = observe(stream, async () => {
+    if (moving) {
+      moving = false;
+      return new Set<string>();
+    }
+    return new Set(ids);
+  }, (_, here) => seen.push(here));
+  await done.promise;
+  stop();
+  expect(seen).toEqual([true, false]);
+});

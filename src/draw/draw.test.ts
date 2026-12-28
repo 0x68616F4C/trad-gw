@@ -215,3 +215,24 @@ test("乱序输入按时间画，不改调用方的数据", () => {
   expect(trace(s).calls).toEqual(expected);
   expect(first(s).items[0]!.at).toBe(4000);
 });
+
+test("乱序跨缺口时仍按时间归段", () => {
+  const s = scene(4, "line");
+  first(s).covers = [[0, 1000], [2000, 4000]];
+  const ordered = trace(s).calls;
+  first(s).items.reverse();
+  expect(trace(s).calls).toEqual(ordered);
+});
+
+test("只统计可见且已覆盖的成交额，缺一条就整层改画成交量", () => {
+  const s = scene(4, "volume");
+  s.view.from = 1000;
+  first(s).covers = [[1000, 2000], [3000, 4000]];
+  first(s).items[1]!.v.turnover = 0;
+  first(s).items[3]!.v.turnover = 456;
+  expect(trace(s).labels).toContain("成交额");
+  expect(trace(s).labels).toContain("456");
+  delete first(s).items[1]!.v.turnover;
+  expect(trace(s).labels).toContain("成交量");
+  expect(trace(s).labels).toContain("23");
+});

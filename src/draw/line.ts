@@ -1,6 +1,8 @@
 import { num, type Brush } from "./types";
 import { width } from "./theme";
 export const line: Brush = {
+  name: "折线",
+  about: "按时间连接连续的数值",
   kinds: ["value@1"],
   point(r) {
     const value = num(r, "value");

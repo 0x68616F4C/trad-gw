@@ -68,8 +68,10 @@ export type Pen = {
   pixel: number;
 };
 export type Brush = {
+  name: string;
+  about: string;
   kinds: string[];
-  point(item: Item): Point;
+  point(item: Item, turnover?: boolean): Point;
   paint(p: Pen, rows: Point[]): void;
   read(r: Point, fmt: (v: number) => string): string[];
 };

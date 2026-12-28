@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { writeSync } from "node:fs";
+import { writer } from "./output";
 import { type Mouse, mouse, parse } from "./input";
 import { type Area, pictures } from "./picture";
 import { base64, clean, line, resume, type Run } from "./text";
@@ -45,17 +45,35 @@ export async function openTerm(o: Options = {}): Promise<Term> {
   let havePixels = false, haveCell = false;
   const size = () => ({ cols, rows, w, h, cell: { w: cw, h: ch } });
   const look = { dark: true, fg: "#ffffff", bg: "#000000" };
+  const out = writer(output);
   function write(s: string) {
-    if (closed) return;
-    if (output !== process.stdout) {
-      output.write(s);
-      return;
-    }
-    // 进程退出时没有下一轮事件循环来排空缓冲。
-    const b = Buffer.from(s);
-    for (let i = 0; i < b.length;) i += writeSync(1, b, i, b.length - i);
+    if (!closed) out.write(s);
   }
   const pic = pictures(write);
+  let drawing = false;
+  let latest: (() => void) | undefined;
+  const picture: Term["picture"] = async (rgba, x, y, at) => {
+    if (closed) throw Error("请重新打开终端再画图");
+    const drain = out.drain();
+    if (drawing || drain) {
+      // 等待期间只保留最新请求，被替代的调用立即结束。
+      if (!drawing && !latest) void drain?.then(() => latest?.());
+      latest?.();
+      const next = Promise.withResolvers<void>();
+      latest = next.resolve;
+      await next.promise;
+      if (closed || latest !== next.resolve) return;
+      latest = undefined;
+    }
+    drawing = true;
+    try {
+      await pic.show(rgba, x, y, at ?? { row: 1, col: 1, cols, rows });
+      await out.drain();
+    } finally {
+      drawing = false;
+      latest?.();
+    }
+  };
   const ready = Promise.withResolvers<void>();
   const timer = setTimeout(() => ready.resolve(), 400);
   function resize() {
@@ -121,14 +139,14 @@ export async function openTerm(o: Options = {}): Promise<Term> {
     const event = mouse(s, pixels ? undefined : { w: cw, h: ch });
     if (event) bus.emit("mouse", event);
   });
-  function interrupt() {
+  function exit(code: number) {
     close();
-    process.exit(130);
+    const drain = out.drain();
+    if (!drain) process.exit(code);
+    void drain.then(() => process.exit(code));
   }
-  function terminate() {
-    close();
-    process.exit(143);
-  }
+  function interrupt() { exit(130); }
+  function terminate() { exit(143); }
   function close() {
     if (closed) return;
     clearTimeout(timer);
@@ -144,6 +162,8 @@ export async function openTerm(o: Options = {}): Promise<Term> {
       );
     } finally {
       closed = true;
+      latest?.();
+      out.close();
       input.setRawMode?.(raw);
       if (!flowing) input.pause();
       bus.emit("close");
@@ -174,7 +194,7 @@ export async function openTerm(o: Options = {}): Promise<Term> {
         bus.off(what, f);
       };
     },
-    picture: (rgba, x, y, at) => pic.show(rgba, x, y, at ?? { row: 1, col: 1, cols, rows }),
+    picture,
     text(row, runs) {
       if (Number.isInteger(row) && row >= 1 && row <= rows) write(line(row, runs, cols));
     },
