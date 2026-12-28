@@ -9,6 +9,8 @@ export type State = {
   last: number | null;
   why?: string;
   retryAt?: number;
+  since?: number | null;
+  covers?: Span[];
 };
 
 export type Answer = { items: Item[]; covers: Span[]; state: State; asOf: number | null; next: number | null };
@@ -51,6 +53,7 @@ export type Context = {
   get(plan: Plan): Slot;
   wake(at: number): void;
   flush(at: number): void;
+  error(name: string, why: string): void;
   bad(key: string, why: string): void;
 };
 
@@ -148,10 +151,12 @@ export abstract class Slot {
     return this.width ? result : page(result);
   }
 
+  notify(c: Client) { c.on.state(this.state); }
+
   update(is: State["is"], why?: string, retryAt?: number) {
     this.state = { is, last: this.state.last, why, retryAt };
     for (const check of this.waiting) check();
-    for (const c of this.clients) c.on.state(this.state);
+    for (const c of this.clients) this.notify(c);
     for (const parent of this.parents.keys()) parent.schedule();
   }
 
@@ -238,7 +243,7 @@ export abstract class Slot {
     if (this.state.is !== "live") this.cache(c);
     this.clients.add(c);
     this.need();
-    on.state(this.state);
+    this.notify(c);
     return {
       more: (start: number) => {
         if (!this.clients.has(c) || !Number.isSafeInteger(start) || start >= c.from) return;

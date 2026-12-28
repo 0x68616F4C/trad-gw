@@ -2,6 +2,7 @@ import { owner, check, target, type Gate, type Options } from "./gate.ts";
 
 export type Say = { url: string; join?: string; leave?: string; ping?: string };
 export type On = {
+  pong?(line: string, epoch: number): void;
   text(line: string, epoch: number, text: string): void;
   up(line: string, epoch: number): void;
   down(line: string, why: string, retryAt: number): void;
@@ -85,6 +86,21 @@ export function lines({ dial, now = Date.now }: Options) {
           subscribe(sub);
         }
       };
+      function heard() {
+        if (ws !== sock) return false;
+        const time = now();
+        // 睡醒后积压的消息可能先于秒表到达。
+        if (jumped(time)) {
+          fail("系统时钟跳变，将重新连接");
+          return false;
+        }
+        last = time;
+        pinged = false;
+        return true;
+      }
+      sock.addEventListener("pong", () => {
+        if (heard()) first()?.on.pong?.(line, epoch);
+      });
       sock.onmessage = ({ data }) => {
         if (ws !== sock) return;
         // 连接按模块和地址共用，只向接收者核对一次，避免每条消息重复查许可表。
@@ -92,14 +108,16 @@ export function lines({ dial, now = Date.now }: Options) {
         if (!receiver || !permitted(receiver)) return;
         if (typeof data !== "string" || Buffer.byteLength(data) > 4 * 1024 ** 2)
           return fail("请让服务端只发不超过 4 MB 的文字");
-        last = now();
-        pinged = false;
-        receiver.on.text(line, epoch, data);
+        if (heard()) receiver.on.text(line, epoch, data);
       };
       sock.onerror = () => { if (ws === sock) fail("连接失败，请检查地址和网络") };
       sock.onclose = e => { if (ws === sock) fail(`连接已断开（${e.code}），将自动重试`) };
     }
+    function jumped(time: number) {
+      return time - tick > 5000 || time - tick < -1000;
+    }
     function checkTime(time: number) {
+      const reset = jumped(time);
       const jump = time - tick;
       tick = time;
       if (jump < 0) {
@@ -110,7 +128,7 @@ export function lines({ dial, now = Date.now }: Options) {
         if (time >= idle) close();
       } else if (!ws) {
         if (time >= retry) connect();
-      } else if (jump > 5000 || jump < -1000) fail("系统时钟跳变，将重新连接");
+      } else if (reset) fail("系统时钟跳变，将重新连接");
       else if (time - last >= 45000) fail("45 秒未收到消息，将重新连接");
       else if (ready() && !pinged && time - last >= 20000) {
         pinged = true;

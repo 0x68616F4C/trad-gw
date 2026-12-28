@@ -25,7 +25,7 @@ function start() {
     down(_: string, why: string, retry: number) { down.push(retry - time) },
     text(_: string, epoch: number, text: string) { texts.push(text) }
   };
-  return { fake, net, up, down, on, texts, advance(ms: number) {
+  return { fake, net, up, down, on, texts, advanceClock(ms:number){time+=ms}, advance(ms: number) {
     time += ms;
     // 推进模拟时钟时同时唤醒连接层，长退避不用按真实秒数等待。
     for (const [fn,period] of timers.mock.calls) if (period === 1000) fn();
@@ -235,4 +235,31 @@ test("两人共享同一订阅，断线重连只发一次订阅", async () => {
   await Bun.sleep(50);
   expect(texts).toHaveLength(2);
   expect(fake.opens).toBe(2);
+});
+
+test("睡醒后消息先于秒表，旧连接不能跨过睡眠", async()=>{
+  const {fake,net,on,down,texts,advanceClock}=start();
+  net.join(gate(),say("A"),on);
+  await until(()=>texts.length>0);
+  fake.silent();
+  await Bun.sleep(30);
+  const before=texts.length;
+  advanceClock(60000);
+  fake.send("pong");
+  await until(()=>down.length>0 || texts.length>before);
+  expect(texts.length).toBe(before);
+  expect(down).toEqual([1000]);
+});
+
+test("原生 pong 刷新连接存活时间，不送给模块解码",async()=>{
+  const {fake,net,on,advance,down,texts}=start();
+  let beats=0;
+  net.join(gate(),{url:"wss://market.test/feed"},{...on,pong(){beats++}});
+  await until(()=>fake.connected===1);
+  for(let i=0;i<3;i++){
+    for(let j=0;j<4;j++)advance(5000);
+    await until(()=>beats===i+1);
+  }
+  expect(down).toEqual([]);
+  expect(texts).toEqual([]);
 });

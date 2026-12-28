@@ -1,9 +1,9 @@
 import type { Item, Span } from "../base/index";
-import { chunks, closedSpan, confirmPast, fillEvents, mergeItems, pageEnd, pageSize, recent, retryable, runs } from "./history";
-import { Slot, type Client } from "./slot";
+import { chunks, closedSpan, confirmPast, events, fillEvents, mergeItems, pageEnd, pageSize, retryable, runs } from "./history";
+import { Listening } from "./listening";
 import type { Source } from "./source";
 
-export class External extends Slot {
+export class External extends Listening {
   private follow?: ReturnType<Source["follow"]>;
   private candidate?: { src: Source; watch: ReturnType<Source["follow"]>; due: number };
   private current?: Item;
@@ -59,10 +59,6 @@ export class External extends Slot {
     }
   }
 
-  private get past() {
-    return this.type.keep !== "now" && (this.src.version.manifest.gives[this.feed.output]?.past ?? true);
-  }
-
   read(span: Span, first?: number) {
     const last = typeof this.type.keep === "number" && !this.always ? this.type.keep : undefined;
     const rows = this.ctx.store.read(this.feed, span, first ? { first } : { last });
@@ -73,19 +69,6 @@ export class External extends Slot {
       else if (end.at === x.at && this.type.keep === "now") rows[rows.length - 1] = x;
     }
     return rows;
-  }
-
-  covers([a, b]: Span): Span[] {
-    return this.ctx.store.covers(this.feed, [a, b]).map(([x, y]) => [Math.max(x, a), Math.min(y, b)]);
-  }
-
-  override cache(c: Client) {
-    const range: Span = [c.from, Infinity];
-    const cached = this.read(range);
-    if (!cached.length) return;
-    this.last(cached);
-    c.until = c.from;
-    c.on.past(cached, this.covers(range));
   }
 
   private save(items: Item[], history?: Span, quiet = false) {
@@ -102,7 +85,7 @@ export class External extends Slot {
     if (this.type.keep !== "now" || this.always) {
       if (finals.length && !store.add(this.feed, by, finals) && !history && items.length === 1) return;
       if (history && (!this.width || this.past === "recent")) store.cover(this.feed, by, history);
-      else for (const span of runs(finals, this.width)) store.cover(this.feed, by, span);
+      else if (this.width) for (const span of runs(finals, this.width)) store.cover(this.feed, by, span);
     }
     if (quiet) return;
     let last = this.state.last ?? -Infinity;
@@ -140,7 +123,7 @@ export class External extends Slot {
       const last = this.recentFrom ?? this.state.last ?? store.read(this.feed, [range[0], to], { last: 1 })[0]?.at;
       this.recentFrom ??= Math.max(range[0], last ?? range[0]);
       if (this.recentFrom >= to) return;
-      const result = await recent(src, this.feed, [this.recentFrom, to]);
+      const result = await events(src, this.feed, [this.recentFrom, to]);
       if (gen !== this.generation) return;
       for (const why of result.bad) bad(this.key, why);
       this.save(result.items, result.cover);
@@ -195,6 +178,7 @@ export class External extends Slot {
     }
     this.filling = false;
     this.drain();
+    if (!failure) this.resume();
     this.deliver();
     if (failure) this.update("error", failure, Number.isFinite(this.retry) ? this.retry : undefined);
     else this.update("live");
@@ -213,13 +197,25 @@ export class External extends Slot {
     this.retry = Infinity;
     this.recentFrom = undefined;
     this.drain();
+    this.end();
   }
 
   private connect(src: Source, fresh = false, queryFrom = Infinity) {
+    let start = this.ctx.now();
     const watch = src.follow(this.feed, {
       bad: (why) => this.ctx.bad(this.key, why),
+      heard: at => { if (this.src === src) this.heard(at); },
+      poll: span => {
+        if (this.src !== src) return;
+        this.drain();
+        this.poll(span);
+      },
       up: () => {
-        if (this.src === src) void this.fill(fresh, queryFrom);
+        start = this.ctx.now();
+        if (this.src === src) {
+          this.begin(start);
+          void this.fill(fresh, queryFrom);
+        }
         queryFrom = Infinity;
         fresh = false;
       },
@@ -235,7 +231,9 @@ export class External extends Slot {
           this.follow?.stop(true);
           this.follow = this.candidate.watch;
           this.candidate = undefined;
+          this.saved = -Infinity;
           this.src = src;
+          this.begin(start);
           mergeItems(this.type, this.buffer, items);
           void this.fill();
         } else if (this.src === src) this.receive(items);

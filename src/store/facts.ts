@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { feedKey, feedOf, type Feed, type Item, type Span } from "../base/index";
 import { type Row, packs } from "./pack";
 
-type ReadOptions = { knownBy?: number; last?: number; first?: number };
+type ReadOptions = { by?:number; knownBy?: number; last?: number; first?: number };
 
 function merge(spans: Span[]): Span[] {
   const out: Span[] = [];
@@ -84,7 +84,7 @@ export function facts(db: Database, now: () => number, readonly: boolean) {
     WHERE feed=? AND at>=? AND at<? AND ${visible} AND known<=? AND got<=?
     ORDER BY ${forward ? "at,id" : "at DESC,id DESC"},ver DESC,rev DESC`;
   // 字段名和数据必须来自同一个快照，否则并发扩列时会读到未知下标。
-  const snapshot = db.transaction((feed: Feed, [a,b]: Span, {knownBy = Infinity,last,first}: ReadOptions): Item[] => {
+  const snapshot = db.transaction((feed: Feed, [a,b]: Span, {knownBy = Infinity,last,first,by}: ReadOptions): Item[] => {
     const key = find.get(feedKey(feed));
     if (first !== undefined && last !== undefined) throw Error("请只选 first 或 last 其中一项");
     const limit = first ?? last ?? Infinity;
@@ -97,6 +97,7 @@ export function facts(db: Database, now: () => number, readonly: boolean) {
     try {
       const rows = scan.iterate(key.id,a,b,feed.module,knownBy,knownBy);
       for (const row of archive.merge(key.id,a,b,feed.module,knownBy,first !== undefined,rows)) {
+        if (by !== undefined && row.ver !== by) continue;
         if (prev && prev.at === row.at && prev.id === row.id) continue;
         prev = row;
         const values: unknown[] = JSON.parse(row.v);
@@ -119,7 +120,7 @@ export function facts(db: Database, now: () => number, readonly: boolean) {
     return snapshot(feed,span,options);
   }
 
-  const cover = db.transaction((feed: Feed, by: number, [a,b]: Span) => {
+  const write = db.transaction((feed: Feed, by: number, [a,b]: Span) => {
     if (!(a < b)) throw new Error("请让收过的起点早于终点");
     const id = ensure(feed).id;
     const hit = db.query<{lo:number|null;hi:number|null},number[]>(`
@@ -132,11 +133,67 @@ export function facts(db: Database, now: () => number, readonly: boolean) {
     }
     db.query("INSERT INTO cover VALUES(?,?,?,?)").run(id,by,a,b);
   }).immediate;
+  // 未落盘的尾巴仅供本进程读取。断开和检查点都只写已过传输余量的部分。
+  type Line = { by:number; span:Span; confirmed:Span[]; stop():void };
+  const listening = new Map<string, Line>();
+  function cover(feed: Feed, by: number, span: Span) {
+    write(feed,by,span);
+    const line = listening.get(feedKey(feed));
+    if (line?.by === by && span[1] > line.span[0]) {
+      line.confirmed.push(span);
+      line.confirmed = merge(line.confirmed.sort((a,b) => a[0]-b[0]));
+    }
+  }
+  function listen(feed: Feed, by: number, from: number, margin = 1000) {
+    const key = feedKey(feed);
+    const span: Span = [from,from];
+    let saved = from;
+    // 核对发现抽样时，撤回本次连接的推断，保留接通前和其间历史实际确认的范围。
+    const confirmed = db.query<{start:number;end:number},[string,number,number]>(`
+      SELECT start,end FROM cover WHERE feed=(SELECT id FROM feed WHERE key=?) AND ver=? AND end>?`)
+      .all(key,by,from).map((r):Span => [r.start,r.end]);
+    function flush() {
+      const end = span[1] - margin;
+      if (end <= saved) return;
+      write(feed, by, [from,end]);
+      saved = end;
+    }
+    function stop() {
+      flush();
+      listening.delete(key);
+    }
+    const line = {by,span,confirmed,stop};
+    listening.set(key,line);
+    return {
+      heard(time: number) {
+        span[1] = Math.max(span[1],time);
+        if (saved === from || span[1] - saved >= 60000) flush();
+      },
+      discard() {
+        if (saved > from) db.transaction(() => {
+          const id = ensure(feed).id;
+          db.query("DELETE FROM cover WHERE feed=? AND ver=? AND end>? AND start>=?").run(id,by,from,from);
+          db.query("UPDATE cover SET end=? WHERE feed=? AND ver=? AND end>? AND start<?").run(from,id,by,from,from);
+          for (const range of line.confirmed) write(feed,by,range);
+        }).immediate();
+        listening.delete(key);
+      },
+      stop
+    };
+  }
   function ranges(feed: Feed,a: number,b: number): Span[] {
+    const key = feedKey(feed);
     const rows = db.query<{start:number;end:number},[string,string,number,number]>(`
       SELECT start,end FROM cover WHERE feed=(SELECT id FROM feed WHERE key=?) AND ${visible}
-      AND end>? AND start<? ORDER BY start,end`).all(feedKey(feed),feed.module,a,b);
-    return merge(rows.map(r => [r.start,r.end]));
+      AND end>? AND start<? ORDER BY start,end`).all(key,feed.module,a,b);
+    const spans = rows.map((r):Span => [r.start,r.end]);
+    const live = listening.get(key);
+    if (live && live.span[0] < b && live.span[1] > a && live.span[0] < live.span[1] &&
+        !db.query("SELECT 1 FROM hidden WHERE name=? AND ver=?").get(feed.module,live.by)) {
+      spans.push(live.span);
+      spans.sort((x,y) => x[0]-y[0]);
+    }
+    return merge(spans);
   }
   function covers(feed: Feed, [a,b]: Span = [-Infinity,Infinity]) { return ranges(feed,a,b); }
   function gaps(feed: Feed,[a,b]: Span): Span[] {
@@ -158,7 +215,8 @@ export function facts(db: Database, now: () => number, readonly: boolean) {
     return db.query<{key:string},[]>("SELECT key FROM feed WHERE keep=1 ORDER BY id").all().map(r => feedOf(r.key));
   }
   function close() {
+    for (const line of listening.values()) line.stop();
     try { archive.finish(); } finally { db.close(); }
   }
-  return { add, read, cover, covers, gaps, keep, kept, close };
+  return { add, read, listen, cover, covers, gaps, keep, kept, close };
 }

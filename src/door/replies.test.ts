@@ -10,6 +10,8 @@ test("客人拒绝截断的行情、错误选区和伪造的界面指令",()=>{
     {do:"now",sub:1,items:[{at:0}]},
     {do:"past",sub:1,items:[],covers:[[2,1]]},
     {do:"state",sub:1,state:{is:"live",last:"0"}},
+    {do:"state",sub:1,state:{is:"live",last:null,since:"0"}},
+    {do:"state",sub:1,state:{is:"down",last:null,covers:[[1,1]]}},
     {do:"menu",menu:{block:"chart",title:"图",panes:[]}},
     {do:"open",id:1,argv:[3],label:"图"},
   ]) expect(()=>push(msg)).toThrow();

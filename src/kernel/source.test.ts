@@ -25,7 +25,7 @@ function start(js = code, spec = manifest) {
   let t = 10 * m;
   const now = () => t,
     fake = openFake({ now, every: 0 });
-  const net = openNet({ dial: () => fake.origin, now });
+  const net = openNet({ dial: () => fake.origin });
   const src = openSource({
     version: { module: "fake", n: 1, manifest: spec, code: js },
     allowed: new Set(["market.test"]),

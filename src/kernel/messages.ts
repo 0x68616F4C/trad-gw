@@ -1,4 +1,4 @@
-import { cleanParams, feedKey, type Feed, type Item } from "../base/index";
+import { cleanParams, feedKey, type Feed, type Item, type Span } from "../base/index";
 import type { Box } from "../box/index";
 import { checkItem, kinds, spanOf } from "../kinds/index";
 import type { Joined } from "../net/index";
@@ -6,6 +6,8 @@ import type { Version } from "./source";
 
 export type Listener = {
   items(items: Item[]): void;
+  heard?(at: number): void;
+  poll?(span: Span): void;
   up(): void;
   down(why: string, retryAt: number): void;
   bad(why: string): void;
@@ -119,10 +121,17 @@ export function messages(
           }
         }
       }
+      // 只在这一批事实都已交付之后推进，强杀不能留下先于事实的覆盖。
+      for (const w of targets) if (current(w) && !w.lost) w.on.heard?.(times.at(-1)!);
     } catch (e) {
       report(String(e));
     }
   }
 
-  return { text, forget: (line: string) => batches.delete(line), clear: () => batches.clear() };
+  function pong(line: string, epoch: number) {
+    const time = now();
+    for (const w of watches)
+      if (!w.lost && w.line === line && w.epoch === epoch) w.on.heard?.(time);
+  }
+  return { text, pong, forget: (line: string) => batches.delete(line), clear: () => batches.clear() };
 }

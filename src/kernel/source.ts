@@ -166,7 +166,8 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
 
   async function start(w: Subscription) {
     const { feed, on } = w;
-    const { live } = spec(feed);
+    const { live, kind } = spec(feed);
+    const k = rules.get(kind)!, width = spanOf(k,feed.params);
     w.busy = true;
     w.next = Infinity;
     try {
@@ -175,12 +176,12 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
         if (!watches.has(w)) return;
         if (!checkSay(say)) throw Error("请让 live 返回 url 和文字订阅指令");
         w.joined = net.join(gate, say, {
-          text: stream.text,
+          text: stream.text, pong: stream.pong,
           up(line, epoch) {
             w.line = line;
             w.epoch = epoch;
-            // 重连握手成功不代表行情恢复，等第一条有效数据再放行。
-            w.lost = epoch > 1 && Number.isFinite(w.stale);
+            // 周期行情重连等有效数据，无周期事件可能一直没有下一条。
+            w.lost = epoch > 1 && !!width && Number.isFinite(w.stale);
             w.next = now() + w.stale + 1;
             wake.at(w.next);
             if (!w.lost) on.up();
@@ -194,8 +195,6 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
         if (!watches.has(w)) w.joined.leave();
       } else if (live) {
         const end = now();
-        const k = rules.get(spec(feed).kind)!;
-        const width = spanOf(k, feed.params);
         const window = width ? live.every + 2 * width : Math.max(2 * live.every, k.staleMs);
         const { items, bad } = await past(feed, [end - window, end + 1]);
         if (!watches.has(w)) return;
@@ -210,6 +209,7 @@ export function openSource({ version, allowed, net, now, inspect }: Options) {
           on.up();
         }
         if (items.length) on.items(items);
+        if (!width && !bad.length) on.poll?.([end - window, end + 1]);
       } else on.up();
       w.delay = 1000;
     } catch (e) {
