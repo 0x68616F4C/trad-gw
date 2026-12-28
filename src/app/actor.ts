@@ -40,5 +40,14 @@ try{
   await tool("write",{name:"okx",manifest,code});
   await tool("guide",{topic:"show"});
   await tool("show",{menu:{block:"chart",title:"测试行情",panes:[{layers:[{as:"candles",feed}]}]}});
+  for(let i=0;i<100;i++){
+    if((await tool("find",{})).includes("在收"))break;
+    await Bun.sleep(10);
+  }
+  const data=await tool("query",{feed});
+  if(!data.includes("在收")||!data.includes("暂收"))throw Error("没查到实时行情："+data);
+  const at=data.match(/最新 (\S+)/)?.[1];
+  if(!at)throw Error("没查到最新行情的时间");
+  await tool("mark",{feed,at,text:"暂收 {close}"});
 }finally{p.stdin.end();await p.exited}
 export {};

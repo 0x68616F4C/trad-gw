@@ -1,7 +1,8 @@
 import {block} from "./block";
+import * as charts from "../draw";
 import {openNet} from "../net";
 import {openFake} from "../../test/fake";
-import {test,expect} from "bun:test";
+import {test,expect,spyOn} from "bun:test";
 import {chmodSync,mkdtempSync,rmSync} from "node:fs";
 import {PassThrough} from "node:stream";
 import {openTerm} from "../term";
@@ -49,24 +50,27 @@ test("没有 AI 时也要批准，拒绝或无法弹窗均不开格、不交模�
   }
 });
 
-test("点选、编辑、批准、假 AI 经真 MCP 交模块和摆图，首帧有行情",async()=>{
+test("点选、编辑、批准、假 AI 经真 MCP 交模块、查实时、标记、关图满三十秒后撤销",async()=>{
   const home=mkdtempSync("/tmp/gw-journey-");
   await Bun.write(home+"/codex",`#!/bin/sh
 if [ "$1" = login ]; then echo 'Logged in'; exit 0; fi
 exec "${process.execPath}" "${import.meta.dir}/actor.ts" "$@"
 `);
   chmodSync(home+"/codex",0o700);
-  const fake=openFake({every:40});
+  let offset=0, frames=0;
+  const now=()=>Date.now()+offset;
+  const fake=openFake({every:40,now});
   const hosts:string[][]=[];
-  const kernel=openKernel({home,build:"dev",net:openNet({dial:()=>fake.origin}),
+  const kernel=openKernel({home,build:"dev",now,net:openNet({dial:()=>fake.origin}),
     approve:async a=>{hosts.push(a.hosts);return "yes"}});
   const ui=await terminal(),chart=await terminal();
   let painted=false,live=false,child:Bun.Subprocess|undefined,drawing:Promise<void>|undefined;
   chart.term.picture=async bytes=>{
+    frames++;
     for(let i=0;i<bytes.length;i+=4)if(bytes[i]===23&&bytes[i+1]===189&&bytes[i+2]===149){painted=true;break}
   };
   chart.term.status=s=>{if(s==="idle")live=true};
-  const desk=await connect({as:"desk",build:"dev"},{home,desk:{...fakeDesk(),async open({argv}){
+  const desk=await connect({as:"desk",build:"dev"},{home,desk:{...fakeDesk(),watch:()=>()=>{},async open({argv}){
     if(argv[0]===home+"/codex"){
       if(!hosts.length)throw Error("未先批准");
       child=Bun.spawn(argv,{stderr:"inherit",env:{GW_HOME:home}});
@@ -78,8 +82,12 @@ exec "${process.execPath}" "${import.meta.dir}/actor.ts" "$@"
   }}});
   const c=await connect({as:"start",build:"dev"},{home});
   const running=start(c,ui.term,{home,path:home,env:fakeDesk().env});
+  const spawned=spyOn(Bun,"spawn"),draw=spyOn(charts,"draw");
+  const marked=()=>draw.mock.calls.at(-1)?.[1].marks.some(m=>/^暂收 \d/.test(m.text))===true;
   try{
-    await wait(()=>ui.text().includes("已登录"));
+    await wait(()=>ui.text().includes("发给 Codex"));
+    expect(ui.text()).toContain("Claude Code  未安装");
+    expect(ui.text()).not.toContain("已登录");
     const row=ui.lines.findIndex(s=>s?.includes("币种"));
     const col=Bun.stringWidth(ui.lines[row]!.split("ETH")[0]!)+1;
     ui.input.write("\x1b[<0;"+col+";"+row+"M");
@@ -92,7 +100,36 @@ exec "${process.execPath}" "${import.meta.dir}/actor.ts" "$@"
     expect(await c.call({do:"setting",key:"ai"})).toBe("codex");
     expect(fake.symbols).toContain("ETH-USDT");
     expect(ui.text()).toContain("测试行情");
+    const feed=kernel.modules.hub.list()[0]!.feed;
+    expect(kernel.store.marks(feed)[0]?.text).toBe("暂收 {close}");
+    await wait(marked);
+    const workers=()=>spawned.mock.calls.flatMap(([cmd],i)=>{
+      if(!Array.isArray(cmd)||!cmd.some(arg=>String(arg).endsWith("/box/host.ts")))return [];
+      const child=spawned.mock.results[i]?.value as Bun.Subprocess;
+      return child.exitCode===null&&!child.signalCode?[child.pid]:[];
+    });
+    expect(workers()).toHaveLength(1);
+    const [pid]=workers();
+    expect(pid).toBeGreaterThan(0);
+    const visible=(here:boolean)=>desk.call({do:"seen",where:"pane",here});
+    await visible(false);
+    await wait(()=>kernel.modules.hub.list().every(x=>!x.who.length));
+    expect(fake.connected).toBe(1);
+    offset+=30000;
+    await wait(()=>!fake.connected&&!workers().length&&!kernel.modules.hub.list().length);
+    const count=frames;
+    painted=live=false;
+    await visible(true);
+    await wait(()=>painted&&live&&frames>count&&fake.connected===1&&marked());
+    expect(workers()).toHaveLength(1);
+    expect(workers()[0]).not.toBe(pid);
+    expect(kernel.store.marks(feed)).toHaveLength(1);
+    const next=frames;
+    offset+=3600000;
+    fake.tick();
+    await wait(()=>frames>next&&kernel.modules.hub.list()[0]?.state.last===Math.floor(now()/3600000)*3600000);
   }finally{
+    spawned.mockRestore();draw.mockRestore();
     ui.term.close();chart.term.close();child?.kill();await child?.exited;await drawing;await running;
     desk.close();c.close();await kernel.close();await fake.close();
     rmSync(home,{recursive:true,force:true});
@@ -186,6 +223,10 @@ test("键盘切换交易所和周期，记住 AI，修改文字不扩大许可",
   const running=start(c,ui.term,{home,path:home,env:fakeDesk().env});
   try{
     await wait(()=>ui.text().includes("发给 Claude Code"));
+    expect(ui.text()).toContain("谁来写");
+    expect(ui.text()).not.toMatch(/已登录|未安装|未登录|无法确认/);
+    expect(ui.text()).toMatch(/确认并发送.*会请你按一次指纹/);
+    expect(ui.lines.every(s=>Bun.stringWidth(s)<=60)).toBeTrue();
     ui.input.write(" "+"\t".repeat(4)+" ");
     await wait(()=>ui.text().includes("BTCUSDT"));
     expect(ui.text()).toContain("stream.binance.com");
@@ -199,4 +240,59 @@ test("键盘切换交易所和周期，记住 AI，修改文字不扩大许可",
     ui.term.close();await running;c.close();await kernel.close();
     rmSync(home,{recursive:true,force:true});
   }
+});
+
+test("模块报错最多占两行，能展开、收起，短错误不折叠",async()=>{
+  const home=mkdtempSync("/tmp/gw-error-");
+  const {openStore}=await import("../store");
+  const store=openStore(home+"/store.db");
+  const say="缺少字段"+"收盘价".repeat(30)+"请检查字段名";
+  store.saveVersion({manifest:{name:"sample",title:"样本",about:"测试",gives:{}},code:"return {}",author:"test",
+    checks:[{what:"检查",ok:false,say},{what:"检查",ok:false,say:"另一条错误"}]});
+  store.close();
+  const kernel=openKernel({home,build:"dev",approve:async()=>"no"});
+  const c=await connect({as:"start",build:"dev"},{home});
+  const ui=await terminal();
+  const running=start(c,ui.term,{home,path:home,env:fakeDesk().env});
+  try{
+    await wait(()=>ui.text().includes("缺少字段"));
+    const first=ui.lines.findIndex(s=>s?.includes("缺少字段"));
+    expect(ui.lines[first+2]).toContain("另一条错误");
+    expect(ui.text()).toContain("展开");
+    expect(ui.text().replace(/\s/g,"")).not.toContain("请检查字段名");
+    ui.input.write("\t\t\r");
+    await wait(()=>ui.text().includes("收起"));
+    expect(ui.text().replace(/\s/g,"")).toContain("请检查字段名");
+    expect(ui.lines.every(s=>Bun.stringWidth(s)<=60)).toBeTrue();
+    const row=ui.lines.findIndex(s=>s?.includes("收起"));
+    const col=Bun.stringWidth(ui.lines[row]!.split("收起")[0]!)+1;
+    ui.input.write("\x1b[<0;"+col+";"+row+"M");
+    await wait(()=>ui.text().includes("展开"));
+    expect(ui.text().replace(/\s/g,"")).not.toContain("请检查字段名");
+  }finally{
+    ui.term.close();await running;c.close();await kernel.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+});
+
+test("展开超过一屏的报错可以翻到末尾",async()=>{
+  const {Page}=await import("./page");
+  const ui=await terminal();
+  try{
+    const page=new Page(ui.term);
+    function draw(){
+      page.begin("已有行情");
+      page.warning("sample","缺少字段".repeat(350)+"请检查字段名");
+      page.end("","方向键移动");
+    }
+    draw();page.press();draw();
+    expect(ui.text()).toContain("收起");
+    expect(ui.text()).not.toContain("请检查字段名");
+    for(let i=0;i<6&&!ui.text().includes("请检查字段名");i++){page.move(1);draw()}
+    expect(ui.text()).toContain("请检查字段名");
+    page.press();draw();
+    expect(ui.text()).toContain("收起");
+    page.press();draw();
+    expect(ui.text()).toContain("展开");
+  }finally{ui.term.close()}
 });
