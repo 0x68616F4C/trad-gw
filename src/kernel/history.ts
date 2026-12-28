@@ -16,6 +16,19 @@ export function order(a: Item, b: Item) {
   return a.at - b.at || Buffer.compare(Buffer.from(a.id ?? ""), Buffer.from(b.id ?? ""));
 }
 
+export function* runs(items: Item[], width: number) {
+  let run: Span | undefined;
+  for (const x of items.sort(order)) {
+    const end = x.at + (width || 1);
+    if (run && x.at <= run[1]) run[1] = Math.max(run[1], end);
+    else {
+      if (run) yield run;
+      run = [x.at, end];
+    }
+  }
+  if (run) yield run;
+}
+
 export function align(feed: Feed, time: number, width: number) {
   if (!width) return time;
   const offset = String(feed.params.period).endsWith("w") ? 4 * 86400000 : 0;
@@ -40,12 +53,19 @@ function missing(items: Item[], [from, to]: Span, width: number) {
   return gaps;
 }
 
+export async function recent(src: Source, feed: Feed, [from, to]: Span) {
+  const { items, bad } = await src.past(feed, [from, to]);
+  const first = items.reduce((min, x) => x.final === false ? min : Math.min(min, x.at), to);
+  const cover: Span | undefined = bad.length || first === to ? undefined : [Math.max(from, first), to];
+  return { items, bad, cover };
+}
+
 export async function confirmPast(src: Source, feed: Feed, span: Span, now: number) {
   const { items, bad } = await src.past(feed, span);
   const empty: Span[] = [];
   const out = src.version.manifest.gives[feed.output]!;
   const width = spanOf(kind(out.kind)!, feed.params);
-  if (!width || bad.length) return { items, bad, empty };
+  if (out.past === "recent" || !width || bad.length) return { items, bad, empty };
 
   const range = closedSpan(feed, span, width, now);
   const gaps = missing(items.sort(order), range, width);

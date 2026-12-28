@@ -137,7 +137,7 @@ test("同份同因一分钟只记一次，带总条数，不同原因分开", as
 });
 
 for (const cumulative of [false, true])
-  test(cumulative ? "累加值明显偏离须重放" : "RSI 预热后的微小误差不触发整段重算", async () => {
+  test(cumulative ? "累加值明显偏离须重放" : "EMA 预热后的微小误差不触发整段重算", async () => {
     const { hub, install, fake, step } = start(true);
     const src = install(
       {
@@ -149,7 +149,13 @@ for (const cumulative of [false, true])
       },
       cumulative
         ? "return {calc({inputs:{x}}){let sum=0;return x.map(p=>({at:p.at,v:{value:sum+=p.v.volume}}))}}"
-        : "return {calc({inputs:{x}}){let a=0,b=0;return x.flatMap((p,i)=>{if(!i)return [];const d=p.v.close-x[i-1].v.close;a=(13*a+Math.max(0,d))/14;b=(13*b+Math.max(0,-d))/14;return i<14?[]:[{at:p.at,v:{value:b?100-100/(1+a/b):100}}]})}}"
+        : `return {calc({inputs:{x}}){
+            let value=x[0]?.v.close;
+            return x.flatMap((p,i)=>{
+              value+=(p.v.close-value)*2/28;
+              return i<26?[]:[{at:p.at,v:{value}}];
+            });
+          }}`
     );
     const lengths: number[] = [];
     const calc = src.calc;
@@ -246,4 +252,57 @@ test("单独补问才遇到坏行，不能把它当作空白", async () => {
 test("补历史时连接被远端关闭也要重试", async () => {
   expect(retryable(Error("HTTP The socket connection was closed unexpectedly，请检查请求"))).toBeTrue();
   expect(retryable(Error("HTTP 403，请检查请求"))).toBeFalse();
+});
+
+test("最近一批只在接通和重连时取，左翻、查询和空批都不填平缺口", async () => {
+  const { install, hub, store, step } = start();
+  const feed = { module: "fake", output: "trades", params: { symbol: "Z" } };
+  const spec = structuredClone(manifest);
+  spec.gives.trades!.past = "recent";
+  const src = install(spec);
+  let on!: Parameters<sources.Source["follow"]>[1];
+  src.follow = (_, listener) => { on = listener; return { stop() {} } };
+  const calls: number[][] = [];
+  let times = [end - 5, end - 20], failures = 0;
+  src.past = async (_, span) => {
+    calls.push(span);
+    if (failures > 0) { failures--; throw Error("HTTP 429"); }
+    const items = times.map(at => ({ at, known: at, id: String(at), v: { price: 1, size: 1, side: "buy" } }));
+    return { items, bad: [] };
+  };
+  const sub = hub.use("图", feed, end - 50, sink());
+  on.up();
+  await until(() => hub.list()[0]?.state.is === "live");
+  expect(store.covers(feed)).toEqual([[end - 20, end]]);
+  sub.more(0);
+  expect((await hub.query("查", feed, [0, end])).covers).toEqual([[end - 20, end]]);
+  expect(calls).toEqual([[end - 50, end]]);
+  for (const batch of [[end + 40], [], [end + 40, end + 120]]) {
+    on.down("断线", end);
+    step(50);
+    times = batch;
+    on.up();
+    await until(() => hub.list()[0]?.state.is === "live");
+    if (!batch.length) expect(store.covers(feed)).toEqual([[end - 20, end], [end + 40, end + 50]]);
+  }
+  expect(calls.slice(1)).toEqual([[end - 5, end + 50], [end + 40, end + 100], [end + 40, end + 150]]);
+  expect(store.covers(feed)).toEqual([[end - 20, end], [end + 40, end + 150]]);
+
+  on.down("断线", end);
+  step(50);
+  failures = 2;
+  on.up();
+  for (const [at, delay] of [[200, 5000], [5200, 10000]] as const) {
+    await until(() => hub.list()[0]?.state.is === "error" && calls.at(-1)?.[1] === end + at);
+    expect(hub.list()[0]?.state.retryAt).toBe(end + at + delay);
+    step(delay - 1);
+    const time = end + at + delay - 1;
+    on.items([{ at: time, known: time, id: String(time), v: { price: 1, size: 1, side: "buy" } }]);
+    expect(hub.list()[0]?.state.last).toBe(time);
+    step(1);
+  }
+  times = [end + 120, end + 180];
+  await until(() => hub.list()[0]?.state.is === "live");
+  expect(calls.slice(4)).toEqual([200, 5200, 15200].map(t => [end + 120, end + t]));
+  expect(store.gaps(feed, [end + 120, end + 15200])).toEqual([]);
 });

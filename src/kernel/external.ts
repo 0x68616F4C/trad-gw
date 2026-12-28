@@ -1,6 +1,6 @@
 import type { Item, Span } from "../base/index";
 import { identity } from "../kinds/index";
-import { closedSpan, confirmPast, fillEvents, order, pageEnd, pageSize, retryable } from "./history";
+import { closedSpan, confirmPast, fillEvents, pageEnd, pageSize, recent, retryable, runs } from "./history";
 import { grouped } from "./issues";
 import { Slot, type Client } from "./slot";
 import type { Source } from "./source";
@@ -16,6 +16,7 @@ export class External extends Slot {
   private filling = false;
   private again = false;
   private retry = Infinity;
+  private recentFrom?: number;
   private delay = 5000;
 
   async lookup(span: Span) {
@@ -25,7 +26,7 @@ export class External extends Slot {
     const edge = this.edge();
     const current = !!this.p.out.live && span[0] <= edge && edge < span[1];
     const fresh = current && !this.follow;
-    if (fresh) this.start();
+    if (fresh) this.start(false, span[0]);
     const done = Promise.withResolvers<void>();
     let timer = setTimeout(() => done.reject(Error("查询超时，请检查模块和连接")), 30000);
     let started = false, loaded = false, ended = false;
@@ -46,7 +47,8 @@ export class External extends Slot {
           check();
         }, done.reject);
       }
-      if (loaded && (!current || is === "down" || (last !== null && (!this.width || last >= edge)))) done.resolve();
+      const ready = this.past === "recent" ? is !== "filling" : last !== null && (!this.width || last >= edge);
+      if (loaded && (!current || is === "down" || ready)) done.resolve();
     };
     if (current) this.waiting.add(check);
     try {
@@ -62,7 +64,7 @@ export class External extends Slot {
   }
 
   private get past() {
-    return this.src.version.manifest.gives[this.feed.output]?.past !== false && this.type.keep !== "now";
+    return this.type.keep !== "now" && (this.src.version.manifest.gives[this.feed.output]?.past ?? true);
   }
 
   read(span: Span, first?: number) {
@@ -78,9 +80,7 @@ export class External extends Slot {
   }
 
   covers([a, b]: Span): Span[] {
-    return this.ctx.store
-      .covers(this.feed, [a, b])
-      .map(([x, y]) => [Math.max(x, a), Math.min(y, b)]);
+    return this.ctx.store.covers(this.feed, [a, b]).map(([x, y]) => [Math.max(x, a), Math.min(y, b)]);
   }
 
   override cache(c: Client) {
@@ -108,19 +108,8 @@ export class External extends Slot {
         const count = store.add(this.feed, by, finals);
         if (!count && !history && items.length === 1) return;
       }
-      if (history && !this.width) store.cover(this.feed, by, history);
-      else {
-        let run: Span | undefined;
-        for (const x of finals.sort(order)) {
-          const end = x.at + (this.width || 1);
-          if (run && x.at <= run[1]) run[1] = Math.max(run[1], end);
-          else {
-            if (run) store.cover(this.feed, by, run);
-            run = [x.at, end];
-          }
-        }
-        if (run) store.cover(this.feed, by, run);
-      }
+      if (history && (!this.width || this.past === "recent")) store.cover(this.feed, by, history);
+      else for (const span of runs(finals, this.width)) store.cover(this.feed, by, span);
     }
     if (quiet) return;
     for (const x of items) {
@@ -137,7 +126,7 @@ export class External extends Slot {
     }
     const prev = this.state.last;
     this.save(items);
-    if (this.state.is !== "live" || !this.width || prev === null || !this.past) return;
+    if (this.state.is !== "live" || !this.width || prev === null || this.past !== true) return;
     if (items.some((x) => x.at > prev && this.ctx.store.gaps(this.feed, [prev, x.at]).length)) {
       this.update("down", "实时缺了一段，正在补取", this.ctx.now());
       void this.fill();
@@ -147,8 +136,20 @@ export class External extends Slot {
   private async fillSpan(range: Span, fresh: boolean, query?: { cached: Item[]; ended(): boolean }) {
     const gen = this.generation;
     const src = this.src;
-    if (!Number.isFinite(range[0])) return;
+    if (!Number.isFinite(range[0]) || (query && this.past === "recent")) return;
     const { store, now, bad } = this.ctx;
+    if (this.past === "recent") {
+      const to = now();
+      // 退避期间实时仍会推进 last，补取必须沿用接通时的起点。
+      const last = this.recentFrom ?? this.state.last ?? store.read(this.feed, [range[0], to], { last: 1 })[0]?.at;
+      this.recentFrom ??= Math.max(range[0], last ?? range[0]);
+      if (this.recentFrom >= to) return;
+      const result = await recent(src, this.feed, [this.recentFrom, to]);
+      if (gen !== this.generation) return;
+      for (const why of result.bad) bad(this.key, why);
+      this.save(result.items, result.cover);
+      return;
+    }
     const [from, to] = closedSpan(this.feed, range, this.width, now());
     if (!this.past || from >= to) return;
     const gaps = store.gaps(this.feed, [from, to]);
@@ -173,7 +174,7 @@ export class External extends Slot {
     }
   }
 
-  private async fill(fresh = false) {
+  private async fill(fresh = false, queryFrom = Infinity) {
     if (this.filling) {
       this.again = true;
       return;
@@ -187,7 +188,8 @@ export class External extends Slot {
     try {
       do {
         this.again = false;
-        await this.fillSpan([this.from, Infinity], fresh);
+        const from = this.past === "recent" ? Math.min(this.from, queryFrom) : this.from;
+        await this.fillSpan([this.recentFrom ?? from, Infinity], fresh);
         if (gen !== this.generation) return;
         fresh = false;
       } while (this.again);
@@ -216,14 +218,16 @@ export class External extends Slot {
     this.generation++;
     this.filling = false;
     this.retry = Infinity;
+    this.recentFrom = undefined;
     this.buffer.clear();
   }
 
-  private connect(src: Source, fresh = false) {
+  private connect(src: Source, fresh = false, queryFrom = Infinity) {
     const watch = src.follow(this.feed, {
       ...grouped((why, notify) => this.ctx.bad(this.key, why, notify)),
       up: () => {
-        if (this.src === src) void this.fill(fresh);
+        if (this.src === src) void this.fill(fresh, queryFrom);
+        queryFrom = Infinity;
         fresh = false;
       },
       down: (why, retry) => {
@@ -249,12 +253,12 @@ export class External extends Slot {
     } else this.follow = watch;
   }
 
-  start(fresh = false) {
+  start(fresh = false, queryFrom = Infinity) {
     if (!this.follow) {
       this.update("filling");
-      this.connect(this.src, fresh);
-    } else if (this.state.is === "live" || this.filling) void this.fill();
-    else if (this.state.is === "error") this.deliver();
+      this.connect(this.src, fresh, queryFrom);
+    } else if (this.past === "recent" || this.state.is === "error") this.deliver();
+    else if (this.state.is === "live" || this.filling) void this.fill();
   }
 
   change(src: Source) {

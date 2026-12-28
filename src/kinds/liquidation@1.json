@@ -14,5 +14,6 @@
   ],
   "span": "none",
   "keep": "all",
+  "rare": true,
   "staleMs": 3600000
 }

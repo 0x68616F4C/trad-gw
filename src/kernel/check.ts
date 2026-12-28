@@ -145,6 +145,8 @@ async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Op
   const timeout = setTimeout(done.resolve, 30000);
   const abort = () => done.reject(Error("检查已关闭"));
   o.signal.addEventListener("abort", abort);
+  const live = src.version.manifest.gives[feed.output]!.live;
+  const target = typeof live === "object" && live.every >= 15000 ? 1 : 3;
   let batches = 0;
   const sub = src.follow(feed, {
     up() {},
@@ -178,12 +180,12 @@ async function sample(src: Source, feed: Feed, k: Kind, packets: Packet[], o: Op
           done.reject(Error(`实时 at=${item.at}，现在 ${time}，请检查时间单位和延迟`));
         }
       }
-      if (++batches >= 3) done.resolve();
+      if (++batches >= target) done.resolve();
     },
   });
   try {
     await done.promise;
-    if (!rows.length && packets.length) throw Error("收到消息却没有数据，请检查 read 的 output 和 params");
+    if (!rows.length && packets.length && !k.rare) throw Error("收到消息却没有数据，请检查 read 的 output 和 params");
     return rows;
   } catch (e) {
     throw Error(`${e}。原文 ${packets.at(-1)?.text.slice(0, 300) ?? "无"}，读出 ${show(rows.at(-1)) ?? "无"}`);
@@ -270,7 +272,7 @@ return m;`);
         continue;
       }
       if (out.past !== false) {
-        const span: Span = [end - 600 * (width ?? 1000), time + 1];
+        const span: Span = [end - (width ? 600 * width : Math.max(600000, k.staleMs)), time + 1];
         what = output + " 给得全";
         const { rows, bad, say, recent } = await history(src, feed, span, time, width);
         if (bad.length) {
@@ -289,7 +291,9 @@ return m;`);
         pass("字段、时间和身份符合规矩");
         what = output + " 新不新";
         const latest = rows.reduce((v, x) => Math.max(v, x.at), -Infinity);
-        if (width && latest < end - width) {
+        if (!rows.length && k.rare) {
+          pass("近期没有记录，没查到新鲜度", null);
+        } else if (width && latest < end - width) {
           pass("最近一根缺失，已单独询问或仍在收盘后 2 分钟内，无法判断新鲜度", null);
         } else {
           if (end - latest - (width ?? 0) > k.staleMs) {
@@ -298,10 +302,14 @@ return m;`);
           pass(`最新 at=${latest}，现在 ${time}`);
         }
         what = output + " 稳不稳";
-        const second = await src.past(feed, span);
-        rules(second.bad);
-        compare(rows, second.items.filter((x) => x.final !== false), k, recent);
-        pass("同段走完的数据一致");
+        if (out.past === "recent") {
+          pass("只能取最近一批，无法复查同一段", null);
+        } else {
+          const second = await src.past(feed, span);
+          rules(second.bad);
+          compare(rows, second.items.filter((x) => x.final !== false), k, recent);
+          pass("同段走完的数据一致");
+        }
       }
       if (!out.live) continue;
       what = output + " 实时通不通";
@@ -312,7 +320,7 @@ return m;`);
       await replay(box, packets, output);
       if (live.length) pass(`收到 ${live.length} 条实时数据`);
       else pass("30 秒内没有收到行情，没查到", null);
-      if (width && out.past !== false) {
+      if (width && out.past !== false && out.past !== "recent") {
         what = output + " 前后对不对得上";
         const final = live.find((x) => x.final !== false);
         if (!final) pass("样本里没有走完的，上线后首次收盘再核对", null);

@@ -41,20 +41,20 @@ return {
 };
 function candle(k) { return { open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }; }`;
 
-const rsi = `// RSI：拿 K 线，算出一串数。不联网，也不知道 K 线是哪家的
+const ema = `// EMA：拿 K 线，算出一串数。不联网，也不知道 K 线是哪家的
 return {
   calc({ inputs, params }) {
-    const c = inputs.candles, n = params.n; let up = 0, down = 0;
-    return c.flatMap((x, i) => {
-      if (!i) return [];
-      const d = x.v.close - c[i - 1].v.close, u = Math.max(d, 0), w = Math.max(-d, 0);
-      if (i <= n) { up += u / n; down += w / n; } else { up = (up * (n - 1) + u) / n; down = (down * (n - 1) + w) / n; }
-      return i < n ? [] : [{ at: x.at, v: { value: down ? 100 - 100 / (1 + up / down) : 100, unit: '' } }];
+    const n = params.n, alpha = 2 / (n + 1);
+    let value = 0;
+    return inputs.candles.flatMap((x, i) => {
+      if (i < n) { value += x.v.close; if (i + 1 === n) value /= n; }
+      else value += alpha * (x.v.close - value);
+      return i + 1 < n ? [] : [{at:x.at, v:{value}}];
     });
   },
 };`;
 
-test("OKX 翻页、订阅、逐条翻译、重连和 RSI", async () => {
+test("OKX 翻页、订阅、逐条翻译、重连和 EMA", async () => {
   const params = { symbol: "BTC-USDT", period: "1h" };
   const step = 36e5, after: string[] = [];
   const candle = (i: number) => [String(i*step),"1","200","1",String(i+1),"2","","","1"];
@@ -83,11 +83,31 @@ test("OKX 翻页、订阅、逐条翻译、重连和 RSI", async () => {
     for (const opts of [{line:"b"},{epoch:2}]) {
       expect(await source.read({...a,...opts,texts:[book(3)]})).toMatchObject([[{lost:true}]]);
     }
-    const indicator = await run(rsi);
+    const indicator = await run(ema);
     try {
       const values = await indicator.calc({inputs:{candles},params:{n:14},now:0});
-      expect(values).toHaveLength(87);
-      expect((values as unknown[])[0]).toEqual({at:14*step,v:{value:100,unit:""}});
+      expect(values).toHaveLength(88);
+      expect((values as unknown[])[0]).toEqual({at:13*step,v:{value:7.5}});
+      const sample = [1, 2, 3, 8, 4].map((close, at) => ({at, known:at, v:{close}}));
+      expect(await indicator.calc({inputs:{candles:sample},params:{n:3},now:5})).toEqual([
+        {at:2,v:{value:2}}, {at:3,v:{value:5}}, {at:4,v:{value:4.5}}
+      ]);
     } finally { await indicator.close() }
   } finally { await source.close() }
+});
+
+test("gw.text 原样交付正文，沿用请求选项和 HTTP 错误处理", async () => {
+  const url = "https://market.test/feed";
+  const calls: unknown[] = [];
+  const box = await run(`return {history(_,gw){return gw.text("${url}",{method:"POST",body:"q"})}}`, {
+    async http(ask) {
+      calls.push(ask);
+      return { status: calls.length === 1 ? 200 : 403, body: "第一行\n第二行 " };
+    }
+  });
+  try {
+    expect(await box.history(past)).toBe("第一行\n第二行 ");
+    expect(calls).toEqual([{ url, method: "POST", body: "q" }]);
+    await expect(box.history(past)).rejects.toThrow("HTTP 403");
+  } finally { await box.close() }
 });

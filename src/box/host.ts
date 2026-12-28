@@ -42,20 +42,23 @@ function realm() {
       });
       Clock.now = () => now();
       Clock.prototype.constructor = Date;
-      const gw = {
-        async json(url, options) {
-          const site = Error();
-          const ask = typeof url === "string" ? {...options, url} : url;
-          const r = parse(await request(stringify(ask)));
-          if (r.error || !(r.status >= 200 && r.status < 300)) {
-            site.message = "HTTP " + (r.error || r.status) + "，请检查请求 " + ask.url;
-            throw site;
-          }
-          try { return parse(r.body) } catch {
-            site.message = "HTTP 正文不是 JSON，请检查接口 " + ask.url;
-            throw site;
-          }
+      const fetchBody = async (url, options, json) => {
+        const site = Error();
+        const ask = typeof url === "string" ? {...options, url} : url;
+        const r = parse(await request(stringify(ask)));
+        if (r.error || !(r.status >= 200 && r.status < 300)) {
+          site.message = "HTTP " + (r.error || r.status) + "，请检查请求 " + ask.url;
+          throw site;
         }
+        if (!json) return r.body;
+        try { return parse(r.body) } catch {
+          site.message = "HTTP 正文不是 JSON，请检查接口 " + ask.url;
+          throw site;
+        }
+      };
+      const gw = {
+        json: (url, options) => fetchBody(url, options, true),
+        text: (url, options) => fetchBody(url, options, false)
       };
       return {parse, gw, memory: () => Object.create(null), load: code => new AsyncFunction(code)()};
     }`, Object.create(null))(

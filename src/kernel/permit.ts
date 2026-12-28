@@ -91,7 +91,8 @@ function output(x: unknown, path: string, calc: boolean): asserts x is Output {
   const k = typeof x.kind === "string" && kind(x.kind);
   if (!k) throw Error(`${path}.kind 不认识 ${x.kind}，请使用已登记的种类`);
   if (x.unit !== undefined || k.name === "value@1" || k.name === "band@1") label(x.unit, path + ".unit");
-  if (x.past !== undefined && typeof x.past !== "boolean") throw Error(path + ".past 请填布尔值");
+  if (x.past !== undefined && typeof x.past !== "boolean" && x.past !== "recent")
+    throw Error(path + ".past 请填 true、false 或 recent");
   if (calc && x.live !== undefined) throw Error(path + " 是计算结果，请移除 live");
   if (!calc && x.past === false && !x.live) throw Error(path + " 不提供历史，请声明 live");
   if (x.live !== undefined && x.live !== "socket") {

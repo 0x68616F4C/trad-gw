@@ -22,6 +22,7 @@ export type Kind = {
   keep: string | number;
   keepEvery?: number;
   staleMs: number;
+  rare?: boolean;
 };
 
 const list: Kind[] = [candle, price, book, trade, funding, value, band, flow, liquidation];

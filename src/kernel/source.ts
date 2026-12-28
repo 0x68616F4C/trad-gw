@@ -201,8 +201,10 @@ export function openSource({ version, allowed, net, now }: Options) {
         if (!watches.has(w)) w.joined.leave();
       } else if (live) {
         const end = now();
-        const width = spanOf(rules.get(spec(feed).kind)!, feed.params) ?? live.every;
-        const { items, bad } = await past(feed, [end - live.every - width, end + 1]);
+        const k = rules.get(spec(feed).kind)!;
+        const width = spanOf(k, feed.params);
+        const window = width ? live.every + width : Math.max(2 * live.every, k.staleMs);
+        const { items, bad } = await past(feed, [end - window, end + 1]);
         if (!watches.has(w)) return;
         if (!w.line) {
           w.line = "poll";

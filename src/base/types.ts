@@ -33,8 +33,8 @@ export type Output = {
   kind: string;
   /** socket：长连接。{ every }：隔多少毫秒取一次。不写：只有过去的。算的模块不用写 */
   live?: "socket" | { every: number };
-  /** 补不补得到过去的，不写就是补得到 */
-  past?: boolean;
+  /** 不写或 true 可补历史，false 不可补，recent 只能在接通时取最近一段 */
+  past?: boolean | "recent";
   /** 单位，值是一个数的种类要写。带周期的写全，比如“% / 8 小时” */
   unit?: string;
   params: Record<string, ParamSpec>;
