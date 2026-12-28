@@ -1,5 +1,5 @@
 import { noteKey, feedKey, type Feed, type Manifest, type Output } from "../base";
-import { connect, gatewayArgv, gatewayHome, type Client, type Push } from "../door";
+import { connect, gatewayArgv, type Client, type Push } from "../door";
 import { units } from "../kinds";
 import { checkMenu, type Menu } from "../menu";
 import type { Term } from "../term";
@@ -9,7 +9,6 @@ import { geometry, screen } from "./screen";
 
 export async function block(id:string,build:string,term:Term,where?:string,home?:string) {
   const exec=gatewayArgv();
-  if (home || process.env.GW_HOME) exec.unshift("/usr/bin/env","GW_HOME="+gatewayHome(home));
   const view=new View();
   const modules=new Map<string,Manifest>();
   let paint=screen(term,view,modules);

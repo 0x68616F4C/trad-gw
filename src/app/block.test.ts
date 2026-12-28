@@ -68,7 +68,10 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     await start.call({do:"setting",key:"ai",value:"codex"});
     const panes=["candles","volume"].map(as=>({layers:[{as,feed}]}));
     const shown=await start.call({do:"show",menu:{block:"chart",title:"模拟",panes}});
+    let resume:string[]=[];
+    term.resume=argv=>{resume=argv};
     running=block(shown.block,"test",term,"pane",home);
+    expect(resume).toEqual([process.execPath,import.meta.dir+"/main.ts","block",shown.block]);
     await wait(()=>states.includes("idle") && frames.length>0);
     expect((await start.call({do:"find"})).feeds[0]!.who).toEqual(["pane"]);
     const show=(visible:boolean)=>desk.call({do:"seen",where:"pane",here:true,visible});
@@ -125,7 +128,7 @@ test("真实门和沙箱：断流重连、隐藏零帧、快速翻页和选区�
     expect(opens[1]!.argv[0]).toBe("codex");
     expect(opens[1]!.argv.at(-1)).toContain(String(pick.span[0]));
     expect(opens[1]!.beside).toBe("pane");
-    expect(opens[1]!.argv.join(" ")).toContain(home);
+    expect(opens[1]!.argv.join(" ")).not.toContain("/usr/bin/env");
     const hourly={...feed,params:{...feed.params,period:"1h"}};
     const prev=frames.length;
     await start.call({do:"show",block:shown.block,menu:{block:"chart",title:"小时",

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { Desk } from "../desk";
 import { gatewayHome, gatewayArgv } from "./index";
-import { type Hello, type Ask, type Push, type Row, type Result, type Id, id, opening, word } from "./protocol";
+import { type Hello, type Ask, type Push, type Row, type Result, type Id, id, older, opening, word } from "./protocol";
 import { lines } from "./wire";
 import { push, reply } from "./replies";
 
@@ -96,8 +96,8 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       }
       if (x.do!=="welcome") throw Error("内核没有确认连接，请检查网关版本后重连");
       const actual=word(x.build,"build");
-      if (actual!==build) {
-        if (hello.as==="desk") throw Error("窗口服务版本不同，请重开网关");
+      if (hello.as==="desk" && actual!==build) throw Error("窗口服务版本不同，请重开网关");
+      if (actual!==build && !older(build,actual)) {
         // 已连接过的客人跟随新版本，不能把刚换好的内核换回旧版。
         if (joined) {
           build=actual;
@@ -180,7 +180,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
         lastLaunch=performance.now();
         const argv=options.argv ?? gatewayArgv();
         const child=spawn(argv[0]!,[...argv.slice(1),"kernel"],{
-          stdio:"ignore", detached:true, env:{...process.env,GW_HOME:home,GW_BUILD:build},
+          stdio:"ignore", detached:true, env:{...process.env,GW_HOME:options.home||process.env.GW_HOME?home:undefined,GW_BUILD:build},
         });
         child.on("error",()=>{});
         child.unref();

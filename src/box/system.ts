@@ -31,7 +31,7 @@ ${entry ? `(allow file-read-data (literal (param "DIR")))` : ""}
   (subpath "/usr/lib") (subpath "/System/Library")
   (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/private/var/db/dyld")
   (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
-(allow sysctl-read)
+(allow sysctl-read (sysctl-name-prefix "hw."))
 (allow signal (target self))`;
       return ["/usr/bin/sandbox-exec", ...defs, "-p", rule, exe, ...exec.slice(1)];
     },

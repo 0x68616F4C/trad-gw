@@ -1,6 +1,6 @@
-import { spanMs, type Feed, type Item, type Output, type Span } from "../base";
+import { sourcePeriod, spanMs, type Feed, type Item, type Output, type Span } from "../base";
 import type { State } from "../door";
-import { checkItem, kind, spanOf } from "../kinds";
+import { checkItem, kind } from "../kinds";
 
 type Range = {from:number;to:number};
 type Query = (from:number,to:number)=>Promise<{items:Item[];covers:Span[];next:number|null}>;
@@ -82,15 +82,9 @@ export class Series {
     const type = kind(out.kind);
     if (!type) throw Error("请检查模块产出的种类 " + out.kind);
     this.type = type;
-    // 计算层可以只在输入上写周期，沿与供需层相同的首个输入向下找。
-    let source:Feed|undefined=feed;
-    let period=spanOf(type,feed.params);
-    while (!period && source?.from) {
-      source=Object.values(source.from)[0];
-      period=spanMs(String(source?.params.period));
-    }
-    this.period=period;
-    this.weekly=String(source?.params.period).endsWith("w");
+    const period=type.span==="none" && !feed.from ? undefined : sourcePeriod(feed);
+    this.period=period ? spanMs(period) : null;
+    this.weekly=period?.endsWith("w") ?? false;
   }
 
   add(batch: Item[], ranges?: Span[]) {

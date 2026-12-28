@@ -317,6 +317,7 @@ test("设置列出未启用的长期收集，收回前指出依赖这份行情�
     await wait(()=>ui.text().includes("a.test"));
     expect(ui.text()).toContain("ABC");
     expect(ui.text()).toContain("硬盘占用");
+    expect(ui.text()).not.toContain("自动恢复");
     ui.input.write("\t\t\t\r");
     await wait(()=>kernel.store.setting("colors")==="red");
     ui.input.write("\t\t\t\r");
@@ -345,4 +346,36 @@ test("窄屏隐藏设置入口时，点击标题不会打开设置",async()=>{
     page.click(53*cell.w,cell.h);
     expect(opened).toBeFalse();
   } finally {ui.term.close()}
+});
+
+test("有图提示自动恢复，只在设置中明确开启或关闭时写入",async()=>{
+  const home=mkdtempSync("/tmp/gw-resume-");
+  const {openStore}=await import("../store");
+  const db=openStore(home+"/store.db");
+  const feed={module:"demo",output:"bars",params:{}};
+  db.block("1","blocks",{block:"1",menu:{block:"chart",title:"图",panes:[{layers:[{as:"line",feed}]}]},owner:"a",version:1,here:true});
+  db.close();
+  const kernel=openKernel({home,build:"dev"});
+  const ui=await terminal();
+  const c=await connect({as:"start",build:"dev"},{home});
+  const changes:boolean[]=[];
+  const recovery={title:"重启后自动恢复图",details:"配置目标和命令",state:()=>changes.at(-1)??false,set:(on:boolean)=>{changes.push(on)}};
+  let resume:string[]=[];
+  ui.term.resume=argv=>{resume=argv};
+  const running=start(c,ui.term,{home,path:home,env:[],recovery});
+  try {
+    await wait(()=>ui.text().includes("按 S"));
+    expect(resume).toEqual([process.execPath,import.meta.dir+"/main.ts"]);
+    ui.input.write("s");
+    await wait(()=>ui.text().includes(recovery.details));
+    expect(changes).toEqual([]);
+    ui.input.write("\t\t\t\r");
+    await wait(()=>changes.length===1);
+    ui.input.write("\x1b[D\r");
+    await wait(()=>changes.length===2);
+    expect(changes).toEqual([true,false]);
+  } finally {
+    ui.term.close();await running;c.close();await kernel.close();
+    rmSync(home,{recursive:true,force:true});
+  }
 });

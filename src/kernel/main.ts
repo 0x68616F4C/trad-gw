@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { appendFileSync, lstatSync, mkdirSync, renameSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gatewayHome, gatewayArgv } from "../door";
+import { gatewayHome, gatewayArgv, older } from "../door";
 import { openNet, type Net } from "../net";
 import { openStore, type Store } from "../store";
 import { touchId } from "../touchid";
@@ -46,7 +46,12 @@ export function openKernel(o:Options) {
     throw Error("请将 GW_HOME 设为自己的目录，移除组和其他用户的写入权限");
   const lock=new Database(join(home,"kernel.lock"));
   try {
-    lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
+    lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS handoff(build TEXT, at INTEGER)");
+    // 门暂时消失时旧客人也会拉内核。给新版留一秒，拉起失败后仍可重新启动。
+    const next=lock.query<{build:string;at:number},[]>("SELECT * FROM handoff").get();
+    if(next && older(o.build,next.build) && Math.abs(Date.now()-next.at)<1000)
+      throw new Running("内核正在换版，请稍后重试");
+    lock.exec("DELETE FROM handoff");
   } catch(e) {
     lock.close();
     if ((e as {code?:string}).code==="SQLITE_BUSY" || String(e).includes("locked"))
@@ -85,6 +90,10 @@ export function openKernel(o:Options) {
       store?.close();
       log(home,"退出 "+process.pid);
       rmSync(pid,{force:true});
+      try {
+        if(next && older(o.build,next)) lock.run("INSERT INTO handoff VALUES(?,?)",[next,Date.now()]);
+        lock.exec("COMMIT");
+      } catch(e) { log(home,String(e)); }
       lock.close();
       done.resolve();
     }

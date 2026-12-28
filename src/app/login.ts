@@ -14,7 +14,7 @@ export function login(home:string,root=homedir(),argv=gatewayArgv()){
 <key>ProgramArguments</key><array>${command}</array>
 <key>RunAtLoad</key><true/>
 <key>EnvironmentVariables</key><dict>
-<key>GW_HOME</key>${str(home)}
+${process.env.GW_HOME?"<key>GW_HOME</key>"+str(home):""}
 <key>PATH</key>${str(process.env.PATH??"/usr/bin:/bin")}
 </dict></dict></plist>`;
   function state(){

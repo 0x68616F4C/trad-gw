@@ -33,7 +33,7 @@ export async function desk(build:string) {
   const ui=rexDesk();
   const client=await connect({as:"desk",build},{desk:{
     ...ui,
-    open:o=>ui.open({...o,argv:["/usr/bin/env","GW_HOME="+gatewayHome(),...o.argv]}),
+    open:o=>ui.open({...o,env:process.env.GW_HOME?{GW_HOME:gatewayHome()}:undefined}),
   }});
   process.once("SIGTERM",client.close);
   await client.gone;

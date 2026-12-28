@@ -93,3 +93,24 @@ test("计算产出有自己的周期时，标记按产出而非输入对齐", as
     notes.watch(feed, rows => expect(rows).toEqual([{at:0,session:"a",text:"均值 42"}])).drop();
   } finally { store.close() }
 });
+
+test("标记写入前后输入键顺序不同也不会换周期",()=>{
+  const store=openStore(":memory:");
+  const bar=(period:string)=>({module:"m",output:"v",params:{period}});
+  const a=bar("4h"),z=bar("1h");
+  const feed={module:"calc",output:"v",params:{},from:{z,a}};
+  try {
+    const notes=openNotes(store,hub);
+    notes.add("s",feed,3600000,"结论");
+    for(const from of [{z,a},{a,z}])
+      notes.watch({...feed,from},rows=>expect(rows).toEqual([{session:"s",at:0,text:"结论"}])).drop();
+  }finally{store.close()}
+});
+
+test("计算继承首个输入周线时，供需与标记都以周一为起点",async()=>{
+  const {align}=await import("./history");
+  const day=86400000;
+  const bars=(period:string)=>({module:"m",output:"v",params:{period}});
+  const feed={module:"calc",output:"v",params:{},from:{z:bars("1h"),a:bars("1w")}};
+  expect(align(feed,6*day,7*day)).toBe(4*day);
+});

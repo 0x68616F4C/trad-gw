@@ -38,3 +38,20 @@ test("启动时只清理超过一天的网关导出文件",async()=>{
     finally {await k.close();}
   } finally {rmSync(home,{recursive:true,force:true});}
 });
+
+test("换版交接时旧程序不能抢先启动，新程序失败也不会永久锁住",async()=>{
+  const home=mkdtempSync("/tmp/gw-next-");
+  const old={home,build:"1700000000000-old"},build="1700000000001-new";
+  let kernel=openKernel(old);
+  try {
+    await kernel.close(build);
+    expect(()=>{kernel=openKernel(old)}).toThrow(/换版/);
+    kernel=openKernel({home,build});
+    await kernel.close("1700000000002-next");
+    await Bun.sleep(1100);
+    kernel=openKernel(old);
+  } finally {
+    await kernel.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+});

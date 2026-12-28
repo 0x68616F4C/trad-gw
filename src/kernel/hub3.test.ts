@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { Feed, Manifest, Span } from "../base/index";
+import { pageSize } from "./history";
 import type { Listener } from "./messages";
 import { bars, book, cleanup, end, m, manifest, sink, start, until } from "./hub.fixture";
 
@@ -380,4 +381,14 @@ test("补取中关内核不留下放行定时器", async()=>{
     hub.close();
     for(const {value} of timer.mock.results)expect(cancel).toHaveBeenCalledWith(value);
   } finally {timer.mockRestore();cancel.mockRestore()}
+});
+
+test("多输入计算分页按输入名排序后的首个周期截取",async()=>{
+  const {hub,install}=start();
+  const need={kind:"candle@1"};
+  const src=install({...spec,needs:{z:need,a:need}});
+  src.calc=async()=>[];
+  const feed={...sum,from:{z:{...bars,params:{...bars.params,period:"1h"}},a:bars}};
+  const result=await hub.query("guest",feed,[end+1,end+60000*m]);
+  expect(result.next).toBe(end+1+pageSize*m);
 });
