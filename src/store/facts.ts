@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { feedKey, feedOf, type Feed, type Item, type Span } from "../base/index";
 
 type ReadOptions = { knownBy?: number; last?: number };
-type Row = { at: number; id: string; known: number; v: string };
+type Row = { at: number; id: string; known: number; v: string; holes: string | null };
 
 function merge(spans: Span[]): Span[] {
   const out: Span[] = [];
@@ -15,67 +15,104 @@ function merge(spans: Span[]): Span[] {
 }
 
 export function facts(db: Database, now: () => number) {
-  const find = db.query<{id:number}, [string]>("SELECT id FROM feed WHERE key=?");
+  const find = db.query<{id:number; fields:string}, [string]>("SELECT id,fields FROM feed WHERE key=?");
   const register = db.query("INSERT OR IGNORE INTO feed(key) VALUES(?)");
   function ensure(feed: Feed) {
     const key = feedKey(feed);
     const row = find.get(key);
-    if (row) return row.id;
+    if (row) return row;
     register.run(key);
-    return find.get(key)!.id;
+    return find.get(key)!;
   }
 
-  const previous = db.query<Pick<Row,"known"|"v">, [number,number,string,number]>(
-    "SELECT known,v FROM fact WHERE feed=? AND at=? AND id=? AND ver=? ORDER BY seq DESC LIMIT 1");
-  const insert = db.query("INSERT INTO fact(feed,at,id,ver,known,got,v) VALUES(?,?,?,?,?,?,?)");
+  const previous = db.query<{ rev:number; known:number; v:string; holes:string|null }, [number,number,string,number]>(
+    "SELECT rev,known,v,holes FROM fact WHERE feed=? AND at=? AND id=? AND ver=? ORDER BY rev DESC LIMIT 1");
+  const insert = db.query("INSERT INTO fact(feed,at,id,ver,rev,known,got,v,holes) VALUES(?,?,?,?,?,?,?,?,?)");
+  const latest = db.query<{got:number},[]>("SELECT got FROM receipt WHERE id=1");
   const add = db.transaction((feed: Feed, by: number, items: Item[]) => {
-    const key = ensure(feed);
-    // 回拨不能让后来写入的修订出现在更早的回看里。
-    const latest = db.query<{got:number},[]>("SELECT got FROM fact ORDER BY seq DESC LIMIT 1").get();
-    const got = Math.max(now(),latest?.got ?? -Infinity);
+    const { id:key, fields } = ensure(feed);
+    const names: string[] = JSON.parse(fields);
+    const size = names.length;
+    const positions = new Map(names.map((name,i) => [name,i]));
+    // 全库共用收件时间，回拨和重开都不能让后来写的修订提前出现。
+    const last = latest.get()?.got ?? -Infinity;
+    const got = Math.max(now(),last);
     let count = 0;
     for (const item of items) {
       if (item.final === false) continue;
       const { at, id = "", known, v } = item;
-      // 种类的字段只含标量和档位数组，字段顺序不表示修订。
-      const body = JSON.stringify(v,Object.keys(v).sort());
+      const values: unknown[] = [];
+      const keys = Object.keys(v);
+      for (const name of keys) {
+        let i = positions.get(name);
+        if (i === undefined) {
+          i = names.length;
+          positions.set(name,i);
+          names.push(name);
+        }
+        values[i] = v[name];
+      }
+      // 尾部缺字段直接截短，保证扩列前后的同一行仍能按字节去重。
+      // JSON 会把数组空位转成 null，只有中间缺位才另记下标。
+      let holes: string | null = null;
+      if (values.length > keys.length) {
+        const missing: number[] = [];
+        for (let i = 0; i < values.length; i++) if (!(i in values)) missing.push(i);
+        holes = JSON.stringify(missing);
+      }
+      const body = JSON.stringify(values);
       const old = previous.get(key,at,id,by);
-      if (old?.known === known && old.v === body) continue;
-      insert.run(key,at,id,by,known,got,body);
+      if (old?.known === known && old.v === body && old.holes === holes) continue;
+      insert.run(key,at,id,by,(old?.rev ?? 0)+1,known,got,body,holes);
       count++;
     }
+    if (names.length !== size) db.query("UPDATE feed SET fields=? WHERE id=?").run(JSON.stringify(names),key);
+    if (count && got > last) db.query("INSERT OR REPLACE INTO receipt VALUES(1,?)").run(got);
     return count;
   }).immediate;
 
   const visible = "ver NOT IN (SELECT ver FROM hidden WHERE name=?)";
   const sql = `
-    SELECT at,id,known,v FROM fact
+    SELECT at,id,known,v,holes FROM fact
     WHERE feed=? AND at>=? AND at<? AND ${visible} AND known<=? AND got<=?
-    ORDER BY at DESC,id DESC,ver DESC,seq DESC`;
-  function read(feed: Feed, [a,b]: Span, {knownBy = Infinity,last = Infinity}: ReadOptions = {}): Item[] {
+    ORDER BY at DESC,id DESC,ver DESC,rev DESC`;
+  // 字段名和数据必须来自同一个快照，否则并发扩列时会读到未知下标。
+  const snapshot = db.transaction((feed: Feed, [a,b]: Span, {knownBy = Infinity,last = Infinity}: ReadOptions): Item[] => {
     const key = find.get(feedKey(feed));
     if (!key || last <= 0) return [];
+    const names: string[] = JSON.parse(key.fields);
     const out: Item[] = [];
     let prev: Row | undefined;
-    // 索引把优先的版本排在前面，取最近几条时不用遍历整段。
+    // 主键把优先的版本排在前面，取最近几条时不用遍历整段。
     // last 提前结束时游标仍在行上，必须释放后再查。
     const scan = db.prepare<Row,[number,number,number,string,number,number]>(sql);
     try {
       for (const row of scan.iterate(key.id,a,b,feed.module,knownBy,knownBy)) {
         if (prev && prev.at === row.at && prev.id === row.id) continue;
         prev = row;
-        const item: Item = { at: row.at, known: row.known, v: JSON.parse(row.v) };
+        const values: unknown[] = JSON.parse(row.v);
+        const v: Item["v"] = {};
+        for (let i = 0; i < values.length; i++) {
+          const name = names[i]!;
+          if (name === "__proto__") Object.defineProperty(v,name,{value:values[i],enumerable:true,writable:true,configurable:true});
+          else v[name] = values[i];
+        }
+        if (row.holes) for (const i of JSON.parse(row.holes) as number[]) delete v[names[i]!];
+        const item: Item = { at: row.at, known: row.known, v };
         if (row.id) item.id = row.id;
         out.push(item);
         if (out.length >= last) break;
       }
     } finally { scan.finalize(); }
     return out.reverse();
+  }).deferred;
+  function read(feed: Feed, span: Span, options: ReadOptions = {}): Item[] {
+    return snapshot(feed,span,options);
   }
 
   const cover = db.transaction((feed: Feed, by: number, [a,b]: Span) => {
     if (!(a < b)) throw new Error("请让收过的起点早于终点");
-    const id = ensure(feed);
+    const id = ensure(feed).id;
     const hit = db.query<{lo:number|null;hi:number|null},number[]>(`
       SELECT min(start) lo,max(end) hi FROM cover
       WHERE feed=? AND ver=? AND end>=? AND start<=?`).get(id,by,a,b)!;
@@ -103,7 +140,7 @@ export function facts(db: Database, now: () => number) {
     return out;
   }
   const keep = db.transaction((feed: Feed, on: boolean) => {
-    db.query("UPDATE feed SET keep=? WHERE id=?").run(Number(on),ensure(feed));
+    db.query("UPDATE feed SET keep=? WHERE id=?").run(Number(on),ensure(feed).id);
   }).immediate;
   function kept(): Feed[] {
     return db.query<{key:string},[]>("SELECT key FROM feed WHERE keep=1 ORDER BY id").all().map(r => feedOf(r.key));

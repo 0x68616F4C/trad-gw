@@ -15,11 +15,11 @@ export function openStore(file: string, clock: (() => number) | { readonly: true
   try {
     db.run("PRAGMA busy_timeout=2000");
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
-    if (version > 2) throw Error(`数据库格式为 ${version}，当前只支持格式 2，请升级网关后再打开`);
-    if (version === 1) throw Error("数据库格式为 1，当前只支持格式 2，请保留原库并指定新文件");
+    if (version > 3) throw Error(`数据库格式为 ${version}，当前只支持格式 3，请升级网关后再打开`);
+    if (version === 1 || version === 2) throw Error(`数据库格式为 ${version}，当前只支持格式 3，请删掉重来`);
     if (!readonly) {
       db.exec(schema);
-      if (!version) db.run("PRAGMA user_version=2");
+      if (!version) db.run("PRAGMA user_version=3");
     }
     return {
       ...facts(db, now),
