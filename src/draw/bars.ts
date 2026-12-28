@@ -2,9 +2,9 @@ import { num, type Brush } from "./types";
 export const bars: Brush = {
   name: "柱状图",
   about: "从零轴画出数值的正负和大小",
-  kinds: ["value@1"],
+  kinds: ["value@1", "funding@1"],
   point(r) {
-    const value = num(r, "value");
+    const value = "rate" in r.v ? num(r, "rate") * 100 : num(r, "value");
     return { at: r.at, value, low: Math.min(0, value), high: Math.max(0, value) };
   },
   paint({ g, c, x, y, step, pixel }, rows) {

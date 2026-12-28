@@ -2,7 +2,7 @@ import type { Item, Span } from "../base/types";
 import type { Theme } from "./theme";
 import type { layers } from "./layers";
 
-export type Layer = { as: keyof typeof layers; name: string; unit: string; items: Item[]; covers: Span[] };
+export type Layer = { as: keyof typeof layers; name: string; unit: string; units?: {amount?:string;price?:string}; items: Item[]; covers: Span[] };
 export type Scene = {
   w: number;
   h: number;

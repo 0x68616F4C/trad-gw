@@ -5,6 +5,7 @@ type Mouse = {kind:"down"|"move"|"up"|"wheel"; x:number; y:number; dx?:number; d
 
 export class View {
   layout?: Layout;
+  rows={offset:0,max:0};
   cursor?: Scene["cursor"];
   pick?: Span;
   pane=0;
@@ -20,6 +21,7 @@ export class View {
   get range() { return {from:this.end-this.length, to:this.end}; }
 
   reset(period:number|null,weekly:boolean,width:number,now:number) {
+    this.rows={offset:0,max:0};
     this.step=period ?? 1000;
     this.offset=weekly ? 4*86400000 : 0;
     this.length=this.step*Math.max(24,Math.round((width-130)/8));
@@ -49,6 +51,12 @@ export class View {
   private move(to:number) {
     this.end=Math.max(this.length,Math.min(to,Math.max(this.end,this.live)));
     this.latest=this.end===this.live;
+  }
+
+  scroll(dy:number) {
+    const {offset,max}=this.rows;
+    this.rows.offset=Math.max(0,Math.min(max,offset+Math.sign(dy)*3));
+    return offset!==this.rows.offset;
   }
 
   mouse(m:Mouse) {

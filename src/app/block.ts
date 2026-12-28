@@ -1,4 +1,4 @@
-import { feedKey, type Feed, type Output } from "../base";
+import { feedKey, type Feed, type Manifest, type Output } from "../base";
 import { connect, gatewayArgv, gatewayHome, type Client, type Push } from "../door";
 import { checkMenu, type Menu } from "../menu";
 import type { Term } from "../term";
@@ -10,7 +10,8 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
   const exec=gatewayArgv();
   if (home || process.env.GW_HOME) exec.unshift("/usr/bin/env","GW_HOME="+gatewayHome(home));
   const view=new View();
-  const paint=screen(term,view);
+  const modules=new Map<string,Manifest>();
+  const paint=screen(term,view,modules);
   const data=new Map<string,Series>();
   const done=Promise.withResolvers<void>();
   let menu:Menu|undefined, client:Client|undefined;
@@ -55,8 +56,9 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       pending=undefined;
     }
     if (hidden || closed || pending || busy || !menu) return;
-    // 同一根未收盘的多次推送只送最新一帧，输入和断线提示优先。
-    const delay=Math.max(1,lastFrame+(urgent?32:164)-performance.now());
+    // 列表只排一次刷新，到点读取最新状态，停推也能画出最后一份。
+    const interval=menu.block==="chart"?(urgent?32:164):200;
+    const delay=Math.max(1,Math.ceil(lastFrame+interval-performance.now()));
     pending=setTimeout(async()=>{
       pending=undefined;
       if (hidden || closed || !menu) return;
@@ -81,8 +83,10 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     const token=++revision;
     const found=await client!.call({do:"find"});
     if (token!==revision || closed) return;
+    modules.clear();
+    for (const m of found.modules) if (m.manifest) modules.set(m.name,m.manifest);
     function output(f:Feed):Output {
-      const out=found.modules.find(m=>m.name===f.module)?.manifest?.gives[f.output];
+      const out=modules.get(f.module)?.gives[f.output];
       if (!out) throw Error("请检查模块 "+f.module+" 是否已启用");
       return out;
     }
@@ -129,10 +133,16 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
           s.state=x.state;
           term.status(x.state.is==="live"?"idle":x.state.is==="filling"?"working":"blocked",x.state.why?.slice(0,120));
         } else {
+          // 翻旧成交时保持首行不动，滚回顶部才跟随最新成交。
+          const first=menu?.block==="table" && view.rows.offset?s.items.at(-1-view.rows.offset):undefined;
           if (!s.add(x.items,x.do==="past"?x.covers:undefined)) return;
+          if (first) {
+            const i=s.items.findLastIndex(row=>row.at===first.at && row.id===first.id);
+            view.rows.offset=s.items.length-1-Math.max(0,i);
+          }
           const latest=s.items.at(-1);
           if (latest && s===data.values().next().value) view.advance(latest.at);
-          if (x.do==="now" && x.items.every(item=>item.at>=view.range.to)) return;
+          if (menu?.block==="chart" && x.do==="now" && x.items.every(item=>item.at>=view.range.to)) return;
         }
         schedule(x.do!=="now");
       }
@@ -177,7 +187,11 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
     schedule();
   });
   term.on("mouse",m=>{
-    if (menu?.block!=="chart" || !client) return;
+    if (!menu || !client) return;
+    if (menu.block!=="chart") {
+      if (m.kind==="wheel" && m.dy && view.scroll(m.dy)) schedule();
+      return;
+    }
     const before=view.pick;
     if (view.mouse({...m,x:m.x*size.scale,y:m.y*size.scale})) schedule();
     if (m.kind==="up" && view.pick && view.pick!==before) {

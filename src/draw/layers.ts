@@ -1,3 +1,4 @@
+import { withUnit } from "./caption";
 import { candles } from "./candles";
 import { volume } from "./volume";
 import { bars } from "./bars";
@@ -92,7 +93,9 @@ export function prepare(
     }
     if (rows.length) groups.push(rows);
   }
-  const measure = l.as === "volume" ? (latest && turnover ? "成交额" : "成交量") : undefined;
+  const measure = l.as === "volume"
+    ? latest && turnover ? withUnit("成交额",l.units?.price) : withUnit("成交量",l.units?.amount)
+    : undefined;
   return { l, measure, brush, groups, covers, lo, hi, read, latest, step, center };
 }
 export type Series = ReturnType<typeof prepare>;

@@ -227,3 +227,7 @@ export function draw(g: Context, s: Scene): Layout {
   }
   return { plot, paneAt, timeAt, xOf: (t) => x(t) * r };
 }
+
+export { book } from "./book";
+export { table } from "./table";
+export type { List } from "./list";

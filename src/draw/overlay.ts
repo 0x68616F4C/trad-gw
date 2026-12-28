@@ -14,13 +14,13 @@ export function dash(g: Context, color: string, x: number, y: number, u: number,
   g.setLineDash([]);
 }
 
-export function header(g: Context, s: Scene, w: number) {
+export function header(g: Context, s: Pick<Scene, "theme" | "state" | "title">, w: number) {
   const { theme: c, state } = s;
   const tone = state.tone;
   g.font = font.label;
   const msg = state.text || { live: "实时", stale: "已停更", off: "已断开", filling: "补收中" }[tone];
   const size = Math.min(w * 0.52, g.measureText(msg).width + 1);
-  g.fillStyle = tone === "live" ? c.up : tone === "off" ? c.muted : c.gold;
+  g.fillStyle = tone === "live" && msg !== "历史" ? c.up : tone === "filling" || tone === "stale" ? c.gold : c.muted;
   g.beginPath();
   g.arc(w - size - 26, 22, 3.5, 0, Math.PI * 2);
   g.fill();
