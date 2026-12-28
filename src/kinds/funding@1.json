@@ -1,5 +1,6 @@
 {
   "name": "funding@1",
+  "measures": {"rate": "unit", "hours": "小时"},
   "fields": {
     "rate": "number",
     "hours": "positive"

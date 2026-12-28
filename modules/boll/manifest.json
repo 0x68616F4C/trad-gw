@@ -1,5 +1,5 @@
 {
-  "name":"boll", "title":"布林带", "about":"20 根收盘价均值上下各两倍总体标准差。",
-  "needs":{"bars":{"kind":"candle@1","before":19}},
-  "gives":{"boll":{"kind":"band@1","unit":"USDT","params":{},"try":{}}}
+  "name":"boll", "title":"布林带", "about":"以 length 根收盘价均值为中轨，上下各 multiplier 倍总体标准差。",
+  "needs":{"bars":{"kind":"candle@1","before":249}},
+  "gives":{"boll":{"kind":"band@1","title":"BOLL","params":{"length":{"type":"number","default":20},"multiplier":{"type":"number","default":2}},"try":{}}}
 }

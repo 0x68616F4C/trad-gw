@@ -1,5 +1,5 @@
 import { cleanParams, feedKey, type Feed, type Span } from "../base/index";
-import { kind, spanOf } from "../kinds/index";
+import { kind, spanOf, units } from "../kinds/index";
 import type { Store } from "../store/index";
 import { alarm } from "./alarm";
 import type { Source } from "./source";
@@ -46,6 +46,7 @@ export function openHub({ store, source, now }: Options) {
       })
     );
     if (needs) feed.from = Object.fromEntries(Object.entries(inputs).map(([name, p]) => [name, p.feed]));
+    if (!path.length) units(feed, name => source(name)?.version.manifest);
     const width = spanOf(kind(out.kind)!, feed.params) ?? Object.values(inputs)[0]?.width ?? 0;
     return { feed, src, out, inputs, width };
   }

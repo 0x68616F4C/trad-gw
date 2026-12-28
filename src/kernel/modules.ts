@@ -166,7 +166,7 @@ export function openModules({ store, net, approve, now }: Options) {
     const active = store.active(name);
     const current = running.get(name)?.version.manifest ??
       (active ? store.manifest(name, active) : undefined);
-    compatible(store.published(name), current, manifest, hub.list());
+    compatible(store.published(name), current, manifest, hub.list(), key => source(key)?.version.manifest);
   }
   function start(who: string, name: string) {
     const n = store.active(name);

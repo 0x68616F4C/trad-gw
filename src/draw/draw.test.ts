@@ -236,3 +236,18 @@ test("只统计可见且已覆盖的成交额，缺一条就整层改画成交�
   expect(trace(s).labels).toContain("成交量");
   expect(trace(s).labels).toContain("23");
 });
+
+test("费率图例按光标选择结算间隔",()=>{
+  const s=scene(2,"bars");
+  first(s).items=[4,8].map((hours,i)=>({at:i*1000,known:i*1000,v:{hours,rate:0.001}}));
+  const {layout,calls}=trace(s);
+  expect(calls.flat().join(" ")).toContain("8 小时");
+  s.cursor={x:layout.xOf(500),y:120};
+  expect(trace(s).calls.flat().join(" ")).toContain("4 小时");
+});
+
+test("K 线读数旁保留清单图例",()=>{
+  const s=scene();
+  first(s).name="现货行情";
+  expect(trace(s).labels).toContain("现货行情");
+});

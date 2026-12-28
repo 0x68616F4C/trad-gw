@@ -231,7 +231,7 @@ test("两页之间模块换版，不能把两版计算拼成一个文件",async(
 test("默认查即时报价时窗口包含接通后的第一笔，显式截止时间不延长",async()=>{
  const info=structuredClone(found);
  const p={...feed,params:{}};
- info.modules[0]!.manifest!.gives.k={kind:"price@1",params:{},live:"socket",past:false};
+ info.modules[0]!.manifest!.gives.k={kind:"price@1",unit:"元",params:{},live:"socket",past:false};
  let calls=0;
  const ask=(async(q:Ask)=>{
    await Bun.sleep(5);
@@ -248,4 +248,39 @@ test("默认查即时报价时窗口包含接通后的第一笔，显式截止�
  const past=await call("query",{feed:p,from,to},{ask});
  expect(past.content[0]?.text).toContain("0 条");
  expect(calls).toBe(1);
+});
+
+test("查询和 CSV 说明给出收盘价和成交量各自的单位",async()=>{
+  const info=structuredClone(found);
+  const m=info.modules[0]!.manifest!;
+  m.symbols={"*BTC":"BTC"};
+  const k=m.gives.k!;
+  delete k.unit;
+  k.params.symbol="text";
+  const {run}=setup({find:info});
+  for(const save of [true,false]){
+    const {s}=await run("query",{feed:{...feed,params:{...feed.params,symbol:"ETHBTC"}},from,to,save});
+    expect(s).toContain("12.3456789 BTC");
+    expect(s).toContain("volume=ETH");
+  }
+});
+
+test("开图时均线继承无分隔符品种的计价，异币种不可叠",async()=>{
+  const info=structuredClone(found);
+  const m=info.modules[0]!.manifest!;
+  m.symbols={"*USDT":"USDT","*BTC":"BTC"};
+  const k=m.gives.k!;
+  delete k.unit;
+  k.params.symbol="text";
+  const ma=await Bun.file(import.meta.dir+"/../../modules/ma/manifest.json").json();
+  info.modules.push({...info.modules[0]!,name:"ma",manifest:ma});
+  const {run}=setup({find:info});
+  const bars=(symbol:string)=>({...feed,params:{...feed.params,symbol}});
+  const show=(symbol:string)=>run("show",{menu:{block:"chart",title:"行情",panes:[{layers:[
+    {as:"candles",feed:bars("ETHBTC")},
+    {as:"line",feed:{module:"ma",output:"ma",params:{},from:{bars:bars(symbol)}}}
+  ]}]}});
+  expect((await show("ETHBTC")).s).toContain("旁边");
+  expect((await show("BTCUSDT")).s).toContain("不同");
+  expect((await show("XEUR")).s).toContain("symbols");
 });

@@ -1,5 +1,6 @@
 {
   "name": "candle@1",
+  "measures": {"open": "price", "high": "price", "low": "price", "close": "price", "volume": "coin", "turnover": "quote"},
   "fields": {
     "open": "positive",
     "high": "positive",

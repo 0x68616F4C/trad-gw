@@ -55,6 +55,7 @@ export function legend(
   for (const [i, { l, measure, brush, read: r }] of series.entries()) {
     const color = colors[i]!;
     if (l.as === "candles" && r) {
+      put(l.name, c.muted);
       if (p.w > 540) put(stamp(r.at), c.muted, 16);
       const fields = brush.read(r, fmt);
       const tint = r.value >= r.open! ? c.up : c.down;

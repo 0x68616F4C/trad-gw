@@ -1,5 +1,6 @@
 {
   "name": "value@1",
+  "measures": {"value": "unit"},
   "fields": {
     "value": "number"
   },

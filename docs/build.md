@@ -252,7 +252,12 @@ type Approver = (ask: { module; title; hosts; why }) => Promise<"yes" | "no" | "
 type Report = { n: number; ok: boolean; live: boolean; checks: { what: string; ok: boolean | null; say: string }[] }   // ok 是 null：没查到，写明为什么
 ```
 
-清单里每样产出多写一项 `try`：拿什么设置去试，比如 `{ "symbol": "BTC-USDT", "period": "1h" }`。
+清单顶层的 `symbols` 按书写顺序匹配，唯一的 `*` 代表非空币名，值是计价。例如 `{"*-USDT-SWAP":"USDT","*-USDT":"USDT","*-USDC":"USDC","*-BTC":"BTC"}`、`{"*USDT":"USDT"}` 或 `{"*":"USDC"}`。取数产出有 symbol 且涉及价格、数量或单位“币”时必填。检查试用品种和全部固定选项，开图和查询也要匹配。
+
+- 产出可写 `title`，默认用模块标题。图例按清单顺序追加除 symbol、period 以外的参数，费率附实际结算间隔。
+- K 线和价格默认用计价，K 线 volume 为币数，turnover 为计价金额。其他取数产出写 `unit`，如“币”（换成币名）、“张”、“小数 / 次”。盘口、成交、爆仓的价格仍用计价，数量用 unit。没有 symbol 时请明确单位。字段用途见种类的 measures。
+- 计算产出默认继承输入单位，不同单位的输入须明确写结果 unit，如“% / 年”。换版按原品种实际单位核对，可新增品种。
+- 清单里每样产出多写一项 `try`：拿什么设置去试，比如 `{ "symbol": "BTC-USDT", "period": "1h" }`。
 
 清单和装载先后检查，通过后最多同时查 4 样产出。每样内部按下表顺序查，失败只停这一样，其他照查。报告按清单顺序列出，全部通过才能上线。
 

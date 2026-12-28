@@ -1,5 +1,6 @@
 {
   "name": "price@1",
+  "measures": {"last": "price", "bid": "price", "ask": "price"},
   "fields": {
     "last": "positive",
     "bid": "positive",

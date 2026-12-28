@@ -26,7 +26,7 @@ test("强杀独立内核后灰显旧图，重启再接上，静止时不出帧",
   }));
   store.saveVersion({
     manifest:{name:"replay",title:"回放",about:"回放",gives:{
-      bars:{kind:"candle@1",params:{period:["1h"]},try:params}
+      bars:{unit:"元",kind:"candle@1",params:{period:["1h"]},try:params}
     }},
     code:"return {history(){return []}}",author:"test",checks:[]
   });

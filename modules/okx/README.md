@@ -1,6 +1,6 @@
 # OKX 公开行情
 price、candle 共用 symbol。BTC-USDT 是现货，BTC-USDT-SWAP 是永续，原名已区分市场。
-candle 的 period 从 1m 到 1w，长周期用 UTC。价格和 turnover 为 USDT，volume 为币，永续取 volCcy。
+candle 的 period 从 1m 到 1w，长周期用 UTC。价格和 turnover 为对应计价（USDT、USDC 或 BTC），volume 为币，永续取 volCcy。
 现货 book 保留完整深度来更新前 50 档，prevSeqId 接不上就重订。trade 用 trades-all 防聚合，最多补最近 500 笔。
 永续 funding 用已结算的小数费率，hours 取相邻结算时间差。最旧一条缺上次时间时省略。
 openInterest 是永续当前持仓币数。longShortRatio 是多空人数比，flow 是主动买卖币数，二者默认 5m。

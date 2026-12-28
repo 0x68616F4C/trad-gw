@@ -12,12 +12,13 @@ test("行情断开时画灰色旧图，时间用最后一条行情的已知时�
   const draw=spyOn(chart,"draw");
   try {
     const feed={module:"fake",output:"candles",params:{period:"1m"}};
-    const s=new Series(feed,{kind:"candle@1",params:{},live:"socket"},1);
+    const s=new Series(feed,{kind:"candle@1",params:{},unit:"元",live:"socket"},1);
     const at=6000000, known=at+23000;
     s.add([{at,known,final:false,v:{open:100,high:105,low:99,close:104,volume:17}}]);
     const view=new View();
     view.reset(60000,false,820,known);
-    const paint=screen(term,view);
+    const modules=new Map([[feed.module,{name:feed.module,title:"K线",about:"",gives:{candles:s.out}}]]);
+    const paint=screen(term,view,modules);
     term.picture=async()=>{};
     const frame=async()=>{
       await paint({block:"chart",title:"测试",panes:[{layers:[{as:"candles",feed}]}]},new Map([[feedKey(feed),s]]),"");

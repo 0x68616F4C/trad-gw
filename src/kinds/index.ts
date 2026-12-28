@@ -11,6 +11,7 @@ import liquidation from "./liquidation@1.json";
 
 export type Kind = {
   name: string;
+  measures: Record<string, string>;
   fields: Record<string, string | string[]>;
   optional?: string[];
   lte?: string[][];
@@ -109,3 +110,5 @@ export function checkItem(k: Kind, params: Params, item: unknown): string | null
   if (k.spread && best(v.bid) >= best(v.ask)) return "买一价必须低于卖一价";
   return null;
 }
+
+export { units, fieldUnits, needsSymbol, type Units, type Lookup } from "./units";

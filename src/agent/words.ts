@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spanMs, type Feed, type Item, type Output } from "../base";
-import { kind } from "../kinds";
+import { kind, units } from "../kinds";
 import { gatewayHome, type Result, type Found, type State } from "../door";
 
 export const limit = 8000;
@@ -33,13 +33,18 @@ export function status(state: State, last:number|null, feed:Feed, out?:Output, k
 }
 
 export function find(f:Found, where?:string) {
+  function measure(feed:Feed) {
+    try { return units(feed,name=>f.modules.find(m=>m.name===name)?.manifest).unit; }
+    catch { return "单位未知"; }
+  }
   return [
-    ...f.feeds.map(x=>status(x.state,x.state.last,x.feed,output(f,x.feed))+" "+JSON.stringify(x.feed)+(x.always?" 一直收":"")),
+    ...f.feeds.map(x=>status(x.state,x.state.last,x.feed,output(f,x.feed))+" "+JSON.stringify(x.feed)+" "+measure(x.feed)+(x.always?" 一直收":"")),
     f.pick ? "选区 "+f.pick.span.map(local).join(" 至 ")+" "+JSON.stringify(f.pick.feed) : "无选区",
     ...f.blocks.map(b=>"块 "+b.block+(b.here?" 可见":" 不可见")+(where && b.beside===where?" 本会话旁":"")+" "+JSON.stringify(where && b.owner===where ? b.menu : {...b.menu,title:undefined})),
     ...f.modules.map(m=>[m.name,m.live?"已上线":"未上线",m.manifest?.title,
+      m.manifest?.symbols?"symbols="+JSON.stringify(m.manifest.symbols):"",
       m.manifest?.needs?"输入 "+JSON.stringify(m.manifest.needs):"",
-      ...Object.entries(m.manifest?.gives??{}).map(([key,v])=>key+" "+v.kind+" "+(v.unit??"")+" params="+JSON.stringify(v.params)),
+      ...Object.entries(m.manifest?.gives??{}).map(([key,v])=>key+" "+v.kind+" "+(v.unit??(m.manifest?.needs?"跟随输入":"计价"))+" params="+JSON.stringify(v.params)),
       ...m.errors].filter(Boolean).join(" ")),
     f.modules.length?"":"暂无模块",f.blocks.length?"":"暂无块",
   ].filter(Boolean).join("\n");
@@ -58,14 +63,14 @@ export async function save(home: string | undefined, text: string, signal: Abort
   return file;
 }
 
-export function quote(item:Item, unit="") {
+export function quote(item:Item, fields:Record<string,string>) {
   const labels = {last:"最新价",close:item.final===false?"暂收":"收盘",price:"价格",value:"值",rate:"费率"};
   for (const [key,label] of Object.entries(labels)) {
     const n=item.v[key];
     if (typeof n!=="number") continue;
     // 千位分组不改变小数，也不猜费率是不是百分数。
     const price = String(n).replace(/^-?\d+(?=\.|$)/,s=>s.replace(/\B(?=(\d{3})+(?!\d))/g,","));
-    return [label,price,unit].filter(Boolean).join(" ");
+    return [label,price,fields[key]].filter(Boolean).join(" ");
   }
   return "";
 }

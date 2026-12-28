@@ -1,5 +1,6 @@
 {
   "name": "band@1",
+  "measures": {"upper": "unit", "mid": "unit", "lower": "unit"},
   "fields": {
     "upper": "number",
     "mid": "number",

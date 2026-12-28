@@ -5,7 +5,8 @@ export const bars: Brush = {
   kinds: ["value@1", "funding@1"],
   point(r) {
     const value = "rate" in r.v ? num(r, "rate") * 100 : num(r, "value");
-    return { at: r.at, value, low: Math.min(0, value), high: Math.max(0, value) };
+    const hours = typeof r.v.hours === "number" ? r.v.hours : undefined;
+    return { at: r.at, value, hours, low: Math.min(0, value), high: Math.max(0, value) };
   },
   paint({ g, c, x, y, step, pixel }, rows) {
     const w = Math.max(pixel, Math.min(24, step * 0.7));
@@ -14,5 +15,5 @@ export const bars: Brush = {
       g.fillRect(x(r.at) - w / 2, y(0), w, y(r.value) - y(0));
     }
   },
-  read: (r, f) => [f(r.value)],
+  read: (r, f) => r.hours ? [`每 ${r.hours} 小时一次`, f(r.value)] : [f(r.value)],
 };

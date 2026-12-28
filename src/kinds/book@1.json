@@ -1,5 +1,6 @@
 {
   "name": "book@1",
+  "measures": {"bid": "pair", "ask": "pair"},
   "fields": {
     "bid": "descending",
     "ask": "ascending"

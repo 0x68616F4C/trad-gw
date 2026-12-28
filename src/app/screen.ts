@@ -1,7 +1,7 @@
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
-import { dark, light, draw, book, table, type Layer, type Scene } from "../draw";
+import { caption, dark, light, draw, book, table, type Layer, type Scene } from "../draw";
 import { track } from "../draw/track";
-import { caption, units } from "../draw/caption";
+import { units, fieldUnits } from "../kinds";
 import { feedKey, type Manifest } from "../base";
 import type { Menu } from "../menu";
 import type { Term } from "../term";
@@ -29,7 +29,7 @@ function status(all:Series[],message:string,list:boolean): Scene["state"] {
   return {tone:"live",text:all.every(s=>!s.out.live && !s.feed.from)?"历史":"实时"};
 }
 
-export function screen(term:Term,view:View,modules?:ReadonlyMap<string,Manifest>) {
+export function screen(term:Term,view:View,modules:ReadonlyMap<string,Manifest>) {
   let canvas:Canvas|undefined, tracker:ReturnType<typeof track>|undefined;
   let pixels:Buffer|undefined, height=0, signature="";
   let last:Menu|undefined, lastTheme:Scene["theme"]|undefined, frame={};
@@ -37,6 +37,7 @@ export function screen(term:Term,view:View,modules?:ReadonlyMap<string,Manifest>
     const {w,h,ratio}=geometry(term);
     const theme=term.look().dark ? dark : light;
     const all=[...data.values()];
+    const resolve=(s:Series)=>units(s.feed,name=>modules.get(name));
     const state=status(all,message,menu.block!=="chart");
     if (!canvas || canvas.width!==w || height!==h) {
       if (pixels?.buffer instanceof ArrayBuffer) pixels.buffer.transfer(0);
@@ -81,9 +82,11 @@ export function screen(term:Term,view:View,modules?:ReadonlyMap<string,Manifest>
     }
     if (menu.block!=="chart") {
       const s=all[0]!;
+      const u=resolve(s);
       const paint=menu.block==="book"?book:table;
       view.rows=paint(ctx,{w,h,ratio,theme,title:menu.title,state,items:s.items,
-        units:units(s.feed,s.out),fields:Object.keys(s.type.fields),offset:view.rows.offset});
+        units:menu.block==="book"?{price:u.quote,amount:u.unit}:fieldUnits(s.type,u,true),
+        fields:Object.keys(s.type.fields),offset:view.rows.offset});
       return present();
     }
     const panes=menu.panes.map(p=>({layers:p.layers.map(({as,feed}):Layer=>{
@@ -91,9 +94,10 @@ export function screen(term:Term,view:View,modules?:ReadonlyMap<string,Manifest>
       const {out}=series;
       const {items,covers}=series.visible(view.range);
       const key=as as Layer["as"];
-      if (key==="volume") return {as:key,name:"成交量",unit:"",units:units(feed,out),items,covers};
-      const name=caption(feed,out,modules?.get(feed.module));
-      const unit=out.kind==="funding@1"?"%":out.unit??"";
+      const u=resolve(series);
+      if (key==="volume") return {as:key,name:"成交量",unit:"",units:{amount:u.coin,price:u.quote},items,covers};
+      const name=caption(feed,out,modules.get(feed.module));
+      const unit=out.kind==="funding@1"?"%":key==="dots"?u.quote:u.unit;
       return {as:key,name,unit,items,covers};
     })}));
     view.layout=draw(ctx,{w,h,ratio,title:menu.title,theme,state,panes,view:view.range,

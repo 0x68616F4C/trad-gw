@@ -1,5 +1,6 @@
 {
   "name": "flow@1",
+  "measures": {"buy": "amount", "sell": "amount"},
   "fields": {
     "buy": "nonnegative",
     "sell": "nonnegative"

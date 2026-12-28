@@ -35,6 +35,7 @@ for (const [bad, reason] of Object.entries(cases)) {
     const m = openModules({ store, net, now, approve: async () => "yes" });
     store.permit("bad", "market.test");
     const manifest = {
+      symbols: {"*":"元"},
       name: "bad",
       title: "错误样本",
       about: "取数",
@@ -87,6 +88,7 @@ async function history(hide: (at: number, request: number) => boolean, elapsed =
   const m = openModules({ store, net, now, approve: async () => "yes" });
   const out = { kind: "candle@1", params: { symbol: "text", period: ["1h"] }, try: { symbol: "A", period: "1h" } };
   const manifest = {
+    symbols: {"*":"元"},
     name: "thin",
     title: "新币",
     about: "测试",

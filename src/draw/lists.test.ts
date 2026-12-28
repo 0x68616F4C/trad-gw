@@ -73,7 +73,7 @@ test("盘口局部重画与整图一致，切换深度、变更买一卖一、�
 });
 
 test("单位跟随品种，历史点为灰色，只有实时点为绿色",()=>{
-  const t={...scene,w:1200,units:{amount:"ETH",price:"USDT"}};
+  const t={...scene,w:1200,units:{amount:"ETH",size:"ETH",price:"USDT"}};
   expect(read(book,t).labels).toContain("累计 (ETH)");
   expect(read(table,t).labels).toContain("数量 (ETH)");
   expect(read(table,t).labels).toContain("价格 (USDT)");
@@ -84,4 +84,9 @@ test("单位跟随品种，历史点为灰色，只有实时点为绿色",()=>{
     book(ctx,{...t,state:{tone:"live",text}});
     expect(dots).toEqual([text==="历史"?dark.muted:dark.up]);
   }
+});
+
+test("交叉盘价差显示负百分比",()=>{
+  const labels=read(book,{...scene,items:[{at:1,known:1,v:{ask:[[99,1]],bid:[[101,1]]}}]}).labels;
+  expect(labels).toContain("-2.00%");
 });

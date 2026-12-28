@@ -8,11 +8,11 @@ function number(x) {
 }
 
 function symbolFor(output, symbol) {
-  const spot = /^[A-Z0-9]+-USDT$/.test(symbol);
+  const spot = /^[A-Z0-9]+-(USDT|USDC|BTC)$/.test(symbol);
   const swap = /^[A-Z0-9]+-USDT-SWAP$/.test(symbol);
   if (spot && ["price","book","trade","candle"].includes(output)) return symbol;
   if (swap && !["book","trade"].includes(output)) return symbol;
-  throw Error(output + " 请用现货 BTC-USDT（盘口、逐笔）或永续 BTC-USDT-SWAP（合约统计），价格和 K 线两者都可用");
+  throw Error(output + " 请用现货 BTC-USDT、ETH-USDC、ETH-BTC（盘口、逐笔）或永续 BTC-USDT-SWAP（合约统计），价格和 K 线两者都可用");
 }
 
 function width(period) {

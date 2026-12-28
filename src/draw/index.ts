@@ -4,6 +4,7 @@ import { font, width } from "./theme";
 import { ticks, times, precision, format, stamp, compact, trim } from "./scale";
 import { header, legend, marks, dash } from "./overlay";
 export { layers };
+export { caption } from "./caption";
 export { dark, light, type Theme } from "./theme";
 export type { Scene, Layout, Context, Rect, Layer } from "./types";
 

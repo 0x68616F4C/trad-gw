@@ -36,8 +36,7 @@ export function table(g:Context,s:List) {
       });
       const digits=decimals(values.filter((v):v is number=>typeof v==="number"));
       const cells=values.map(v=>typeof v==="number"?format(v,digits)+(key==="rate"?"%":""):sides[String(v)]??"—");
-      const unit=["size","volume","buy","sell"].includes(key)?s.units?.amount:
-        ["price","open","close","high","low","turnover","bid","ask","last"].includes(key)?s.units?.price:undefined;
+      const unit=key==="rate" || key==="hours"?undefined:s.units?.[key];
       const label=withUnit(names[key]??key,unit);
       const width=Math.max(Math.ceil(g.measureText(label).width)+1,...cells.map(v=>v.length*8));
       return {key,cells,width,label};

@@ -1,6 +1,6 @@
 import { depends } from "./hub";
 import { cleanParams, feedOf, type Feed, type Item } from "../base";
-import { kind, spanOf, identity, type Kind } from "../kinds";
+import { units, kind, spanOf, identity, type Kind } from "../kinds";
 import { checkMenu } from "../menu";
 import type { Store } from "../store";
 import { id, number, word, type Block, type Hello, type Id, type Open, type Push, type Row } from "../door";
@@ -56,9 +56,9 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
   }
   function look(feed: Feed, path: string[] = [], allowStopped = false): { kind: string; unit: string } {
     if (path.length >= 8 || path.includes(feed.module)) throw Error("请去掉循环依赖并把 from 缩短到 8 层以内");
-    const spec =
-      modules.source(feed.module)?.version.manifest ??
-      (allowStopped ? modules.list().find((m) => m.name === feed.module)?.manifest : undefined);
+    const lookup = (name:string) => modules.source(name)?.version.manifest ??
+      (allowStopped ? modules.list().find((m) => m.name === name)?.manifest : undefined);
+    const spec = lookup(feed.module);
     if (!spec) throw Error("请先启用模块 " + feed.module + "，用 find 查看可用数据");
     const out = spec.gives[feed.output];
     if (!out || !Object.hasOwn(spec.gives, feed.output))
@@ -76,7 +76,7 @@ export function openBlocks({ store, modules, desk, argv }: Options) {
       if (look(input, [...path, feed.module], allowStopped).kind !== need.kind)
         throw Error(`from.${k} 请接 ${need.kind}`);
     }
-    return { kind: out.kind, unit: out.unit ?? "" };
+    return { kind: out.kind, ...units(feed,lookup) };
   }
   function feed(x: unknown, allowStopped = false) {
     const f = feedOf(JSON.stringify(x));

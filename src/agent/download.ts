@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { Feed, Item, Output, Span } from "../base";
 import { gatewayHome, type Result, type State } from "../door";
-import { kind, checkItem } from "../kinds";
+import { kind, checkItem, units, fieldUnits } from "../kinds";
 import type { Context } from "./tools";
 import { limit, local, quote, status } from "./words";
 
@@ -53,6 +53,8 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
   csv: boolean, collecting: boolean, signal: AbortSignal, started: number) {
   const k = kind(out.kind);
   if (!k) throw Error("种类不认识，请用 find 核对产出");
+  const u = units(feed,name=>found.modules.find(m=>m.name===name)?.manifest);
+  const measures = fieldUnits(k,u);
   const fields = Object.keys(k.fields);
   const columns = ["at","known","final", ...(k.identity.includes("id") ? ["id"] : []), ...fields].join(",");
   const covered = coverage(start);
@@ -138,8 +140,9 @@ export async function download(ctx: Context, feed: Feed, out: Output, found: Res
     const range = first !== undefined && last ? local(first) + " 至 " + local(last.at) : "";
     const head = [
       info, covered.finish(from), more,
-      [feed.module + "." + feed.output, JSON.stringify(feed.params), out.unit].filter(Boolean).join(" "),
-      last && quote(last, out.unit),
+      [feed.module + "." + feed.output, JSON.stringify(feed.params)].filter(Boolean).join(" "),
+      Object.entries(measures).filter(([,v])=>v).map(([k,v])=>k+"="+v).join(" "),
+      last && quote(last, measures),
       more ? range : count + " 条" + (count > 1 ? "，" + range : ""),
     ].filter(Boolean).join("\n");
     if (!more && fd === undefined && head.length + buf.length + 1 <= limit) return head + "\n" + buf.trimEnd();

@@ -35,7 +35,7 @@ try{
   const params={symbol:"ETH-USDT",period:"1h"};
   const feed={module:"okx",output:"candles",params};
   const manifest={name:"okx",title:"测试行情",about:"测试行情",goes:{http:["www.okx.com/bars"],socket:["ws.okx.com"]},
-    gives:{candles:{...example.gives.candles,try:params}}};
+    symbols:{"*-USDT":"USDT"},gives:{candles:{...example.gives.candles,try:params}}};
   const code=(await Bun.file(dir+"module.js").text()).replace("https://market.test","https://www.okx.com").replace("wss://market.test","wss://ws.okx.com");
   await tool("write",{name:"okx",manifest,code});
   await tool("guide",{topic:"show"});

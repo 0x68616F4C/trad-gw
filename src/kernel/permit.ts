@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import { cleanParams, type Feed, type Manifest, type Output, type Params, type ParamSpec } from "../base/index";
-import { kind, spanOf } from "../kinds/index";
+import { kind, spanOf, units, needsSymbol, type Lookup } from "../kinds/index";
 import type { Store } from "../store/index";
 
 type Proposal = { name: string; title: string; hosts: string[]; why: string };
@@ -90,10 +90,11 @@ function param(x: unknown, path: string): asserts x is ParamSpec {
   throw Error(`${path} 请填 text、number、非空选项数组，或带合法 default 的 type / oneOf`);
 }
 function output(x: unknown, path: string, calc: boolean): asserts x is Output {
-  object(x, path, ["kind", "params", "try", "past", "live", "unit"]);
+  object(x, path, ["kind", "params", "try", "past", "live", "unit", "title"]);
   const k = typeof x.kind === "string" && kind(x.kind);
   if (!k) throw Error(`${path}.kind 不认识 ${x.kind}，请使用已登记的种类`);
-  if (x.unit !== undefined || k.name === "value@1" || k.name === "band@1") label(x.unit, path + ".unit");
+  if (x.title !== undefined) label(x.title, path + ".title");
+  if (x.unit !== undefined) label(x.unit, path + ".unit");
   if (x.past !== undefined && typeof x.past !== "boolean" && x.past !== "recent")
     throw Error(path + ".past 请填 true、false 或 recent");
   if (calc && x.live !== undefined) throw Error(path + " 是计算结果，请移除 live");
@@ -115,11 +116,20 @@ function output(x: unknown, path: string, calc: boolean): asserts x is Output {
 
 export function validate(name: string, x: unknown, allowed: ReadonlySet<string>): asserts x is Manifest {
   nameOf(name);
-  object(x, "manifest", ["name", "title", "about", "goes", "needs", "gives"]);
+  object(x, "manifest", ["name", "title", "about", "goes", "needs", "gives", "symbols"]);
   if (name !== x.name) throw Error(`manifest.name 是 ${x.name}，请改成 ${name}`);
   label(x.title, "title");
   if (typeof x.about !== "string") throw Error("about 请填文字说明");
   if (("needs" in x) === ("goes" in x)) throw Error("计算模块只写 needs，取数模块只写 goes，不能兼有");
+  if (x.symbols !== undefined) {
+    if ("needs" in x) throw Error("计算模块请移除 symbols");
+    object(x.symbols, "symbols");
+    for (const [pattern, quote] of Object.entries(x.symbols)) {
+      label(pattern, "symbols 的品种格式");
+      if (pattern.split("*").length !== 2) throw Error("symbols." + pattern + " 请用一个 * 表示币名");
+      label(quote, "symbols." + pattern + " 的计价");
+    }
+  }
   if ("goes" in x) {
     object(x.goes, "goes", ["http", "socket"]);
     const { http, socket } = x.goes;
@@ -147,17 +157,55 @@ export function validate(name: string, x: unknown, allowed: ReadonlySet<string>)
   }
   object(x.gives, "gives");
   if (!Object.keys(x.gives).length) throw Error("gives 请至少声明一种产出");
-  for (const [key, v] of Object.entries(x.gives)) output(v, "gives." + key, !!x.needs);
+  for (const [key, v] of Object.entries(x.gives)) {
+    output(v, "gives." + key, !!x.needs);
+    if (x.needs) continue;
+    const params = cleanParams(v.params, v.try!);
+    const resolve = (params: Params) => units({ module: name, output: key, params }, () => x as Manifest);
+    resolve(params);
+    for (const symbol of fixed(v)) resolve({ ...params, symbol });
+  }
 }
 
-export function compatible(published: Manifest[], current: Manifest | undefined, manifest: Manifest, slots: { feed: Feed }[]) {
+function fixed(out: Output) {
+  const s = out.params.symbol;
+  return Array.isArray(s) ? s : typeof s === "object" && "oneOf" in s ? s.oneOf : [];
+}
+
+function unchanged(old: Manifest, next: Manifest, key: string, params: Params, lookup: Lookup, from?: Feed["from"]) {
+  const feed = { module: old.name, output: key, params, from };
+  const read = (m: Manifest) => units(feed, name => name === m.name ? m : lookup(name));
+  const a = read(old), b = read(next);
+  return a.unit === b.unit && a.quote === b.quote && a.coin === b.coin;
+}
+
+function history(old: Manifest, next: Manifest, key: string, lookup: Lookup) {
+  const out = old.gives[key]!;
+  if (out.kind !== next.gives[key]!.kind) return false;
+  if (!out.params.symbol || !needsSymbol(out)) return unchanged(old, next, key, out.try!, lookup);
+  const symbols = new Set(fixed(out));
+  if (!symbols.size) {
+    // 每个旧格式都要保留；新格式若抢先匹配旧品种，也要核对交集。
+    for (const a of Object.keys(old.symbols ?? {})) {
+      const [left = "", right = ""] = a.split("*");
+      symbols.add(a);
+      for (const b of Object.keys(next.symbols ?? {})) {
+        const [l = "", r = ""] = b.split("*");
+        if (!(l.startsWith(left) || left.startsWith(l)) || !(r.endsWith(right) || right.endsWith(r))) continue;
+        symbols.add((l.length > left.length ? l : left) + "*" + (r.length > right.length ? r : right));
+      }
+    }
+  }
+  return [...symbols].every(symbol => unchanged(old, next, key, { symbol }, lookup));
+}
+
+export function compatible(published: Manifest[], current: Manifest | undefined, manifest: Manifest, slots: { feed: Feed }[], lookup: Lookup = () => undefined) {
   // 已落盘的值不带单位，关掉最后一块图后也不能重新解释它。
   for (const version of published) {
     if (!version.goes || !manifest.goes) continue;
-    for (const [key, out] of Object.entries(manifest.gives)) {
+    for (const key of Object.keys(manifest.gives)) {
       if (!Object.hasOwn(version.gives, key)) continue;
-      const old = version.gives[key]!;
-      if (old.unit !== out.unit || old.kind !== out.kind) throw Error(`${key} 请保留历史种类和单位，或改用新产出名`);
+      if (!history(version, manifest, key, lookup)) throw Error(`${key} 请保留历史种类和单位，或改用新产出名`);
     }
   }
   const inputs = Object.entries(current?.needs ?? {});
@@ -168,7 +216,8 @@ export function compatible(published: Manifest[], current: Manifest | undefined,
     if (!Object.hasOwn(manifest.gives, feed.output) || !out || (old && old.kind !== out.kind)) {
       throw Error(`${feed.output} 仍在使用，请保留原产出和种类，或先取消订阅`);
     }
-    if (old && old.unit !== out.unit) throw Error(`${feed.output} 仍在使用，请保留原单位或改用新产出名`);
+    if (old && current && !unchanged(current, manifest, feed.output, feed.params, lookup, feed.from))
+      throw Error(`${feed.output} 仍在使用，请保留原单位或改用新产出名`);
     if (inputs.length !== Object.keys(manifest.needs ?? {}).length ||
         inputs.some(([key, need]) => manifest.needs?.[key]?.kind !== need.kind)) {
       throw Error(`${feed.output} 仍在使用，请保留 needs 的输入名和种类，或先取消订阅`);

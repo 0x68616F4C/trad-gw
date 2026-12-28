@@ -105,7 +105,7 @@ test("管理页能停启、跳过坏版本回退、聚焦图和按会话清标�
   const store=openStore(home+"/store.db");
   const params={period:"1h"},feed={module:"demo",output:"bars",params};
   const manifest={name:"demo",title:"示例",about:"本机测试",goes:{http:[],socket:[]},
-    gives:{bars:{kind:"candle@1",params:{period:["1h"]},try:params}}};
+    gives:{bars:{unit:"元",kind:"candle@1",params:{period:["1h"]},try:params}}};
   for(const ok of [true,false,true])store.saveVersion({
     manifest,code:"return {history(){return []}}",author:"test",checks:[{what:"测试",ok,say:""}],
   });

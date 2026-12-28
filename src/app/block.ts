@@ -1,5 +1,6 @@
 import { feedKey, type Feed, type Manifest, type Output } from "../base";
 import { connect, gatewayArgv, gatewayHome, type Client, type Push } from "../door";
+import { units } from "../kinds";
 import { checkMenu, type Menu } from "../menu";
 import type { Term } from "../term";
 import { Series } from "./series";
@@ -90,7 +91,7 @@ export async function block(id:string,build:string,term:Term,where?:string,home?
       if (!out) throw Error("请检查模块 "+f.module+" 是否已启用");
       return out;
     }
-    const next=checkMenu(raw,f=>{const o=output(f);return {kind:o.kind,unit:o.unit??""};});
+    const next=checkMenu(raw,f=>{const o=output(f);return {kind:o.kind,...units(f,name=>modules.get(name))};});
     const same=JSON.stringify(menu)===JSON.stringify(next);
     message="";
     if (!same) {

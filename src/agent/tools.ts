@@ -1,6 +1,6 @@
 import { cleanParams, feedKey, feedOf, spanMs } from "../base";
 import { row, word, strings, bool, type Client, type Row } from "../door";
-import { kind, spanOf } from "../kinds";
+import { kind, spanOf, units } from "../kinds";
 import { checkMenu } from "../menu";
 import { guide } from "./prompts";
 import { download } from "./download";
@@ -89,7 +89,7 @@ async function run(name:string, args:unknown, ctx:Context, signal:AbortSignal) {
         const found=await ask({do:"find"});
         menu=checkMenu(a.menu,f=>{
           const out=output(found,f);
-          return out?{kind:out.kind,unit:out.unit??""}:"请先 find 查看可用产出";
+          return out?{kind:out.kind,...units(f,name=>found.modules.find(m=>m.name===name)?.manifest)}:"请先 find 查看可用产出";
         });
       }
       signal.throwIfAborted();

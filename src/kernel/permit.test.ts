@@ -48,7 +48,7 @@ test("权限、清单、缺函数均在联网前退回，失败版本保留", as
     title: "行情",
     about: "行情",
     goes,
-    gives: { price: { kind: "price@1", params: {}, try: {} } },
+    gives: { price: { kind: "price@1", unit: "元", params: {}, try: {} } },
   };
   const code = 'return {history(a,gw){return gw.json("https://market.test/bars")}}';
   const submit = (manifest: unknown) => m.submit("a", { name: ask.name, manifest, code });

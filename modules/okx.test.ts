@@ -92,11 +92,11 @@ test("短页不停止，跨页不重复，拒绝卡住的游标",async()=>{
 });
 
 type Calc = {calc(a:{output:string;inputs:Record<string,unknown[]>;params:Params}):Raw[]};
-async function calculate(name:string,prices:number[],length=3,output=name) {
+async function calculate(name:string,prices:number[],length=3,output=name,multiplier=2) {
   const m: Calc = Function(await Bun.file(import.meta.dir+"/"+name+"/module.js").text())();
   const bars = prices.map((close,at)=>({at,v:{close}}));
   const funding = prices.map((hours,at)=>({at,v:{hours,rate:0.0001}}));
-  return m.calc({output,inputs:{bars,funding},params:{length}});
+  return m.calc({output,inputs:{bars,funding},params:{length,multiplier}});
 }
 test("均线不足 N 根不出值，指数均线先简单平均",async()=>{
   for (const name of ["ma","ema"]) {
@@ -110,7 +110,7 @@ test("均线不足 N 根不出值，指数均线先简单平均",async()=>{
 });
 test("布林带用总体方差，年化用每条实际小时数",async()=>{
   const prices = Array.from({length:20},(_,i)=>i%2?1:3);
-  expect(await calculate("boll",prices)).toEqual([{at:19,v:{lower:0,mid:2,upper:4}}]);
+  expect(await calculate("boll",prices,20)).toEqual([{at:19,v:{lower:0,mid:2,upper:4}}]);
   const annual = await calculate("annual",[8,4]);
   expect(annual[0]!.v.value).toBeCloseTo(10.95);
   const hours = await calculate("annual",[8,4],3,"hours");
@@ -153,4 +153,9 @@ test("非法品种在发请求前报错，接口报错不能当成空历史", as
   await expect(history("candle",0,"BTC-USD-SWAP","1m")).rejects.toThrow("USDT");
   const opts={output:"funding",params:{symbol:swap},from:0,to:1,now:1};
   await expect(mod.history(opts,{json:()=>({code:"50011",data:[]})})).rejects.toThrow("50011");
+});
+
+test("布林带按窗口和倍数计算",async()=>{
+  expect(await calculate("boll",[1,3],2,"boll",3)).toEqual([{at:1,v:{lower:-1,mid:2,upper:5}}]);
+  await expect(calculate("boll",[1,3],0)).rejects.toThrow("length");
 });

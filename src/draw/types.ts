@@ -55,6 +55,7 @@ export type Point = {
   high: number;
   open?: number;
   end?: number;
+  hours?: number;
   size?: number;
   side?: string;
 };

@@ -121,7 +121,7 @@ test("同一份结算数据经供需层分别查询年化和结算小时数",asy
       name:"rates",
       manifest:{
         name:"rates",title:"结算",about:"本地数据",goes:{http:[],socket:[]},
-        gives:{funding:{kind:"funding@1",params:{},try:{}}}
+        gives:{funding:{kind:"funding@1",unit:"小数 / 次",params:{},try:{}}}
       },
       code:`return {history({now,from,to}){
         const at = now-10;

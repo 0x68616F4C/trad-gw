@@ -162,3 +162,11 @@ test("装死和时钟跳变后重新连接、补齐", async () => {
     timers.mockRestore();
   }
 });
+
+test("查询和订阅未匹配品种时，联网前提示缺哪条规则",async()=>{
+  const {hub,install,fake}=start();
+  install({...manifest,symbols:{"*-BTC":"BTC"}});
+  await expect(hub.query("q",bars,[0,end])).rejects.toThrow(/A.*symbols/);
+  expect(()=>hub.use("v",bars,0,sink())).toThrow(/A.*symbols/);
+  expect(fake.requests).toHaveLength(0);
+});

@@ -214,7 +214,7 @@ test("单毫秒超过五千条，明确报错且不返回重复游标", async ()
 test("无周期冷查询分段补，落盘覆盖不越过本页", async () => {
   const { hub, install, store } = market();
   const feed = { ...book, output: "events" };
-  const src = install({ ...manifest, gives: { events: { kind: "funding@1", params: {symbol:"text"} } } });
+  const src = install({ ...manifest, gives: { events: { kind: "funding@1", unit:"小数 / 次", params: {symbol:"text"} } } });
   const calls: Span[] = [];
   src.past = async (_, [a,b]) => {
     calls.push([a,b]);
@@ -231,7 +231,7 @@ test("无周期冷查询分段补，落盘覆盖不越过本页", async () => {
 test("无周期补缺后计算也按新边界分页", async () => {
   const { hub, install, store } = market();
   const feed = { ...book, output: "events" };
-  const src = install({ ...manifest, gives: { events: { kind: "funding@1", params: {symbol:"text"} } } });
+  const src = install({ ...manifest, gives: { events: { kind: "funding@1", unit:"小数 / 次", params: {symbol:"text"} } } });
   const rows = (a: number, b: number) => Array.from({length: b-a}, (_,i) =>
     ({at: a+i, known: a+i, v:{rate: 1, hours: 1}}));
   store.add(feed, 1, rows(100,5100));

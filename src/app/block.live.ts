@@ -10,7 +10,8 @@ const hosts=["www.okx.com","ws.okx.com"];
 const manifest={
   name:"okx",title:"OKX",about:"公开现货小时线",
   goes:{http:["www.okx.com/api/v5/market/history-candles"],socket:["ws.okx.com"]},
-  gives:{candles:{kind:"candle@1",unit:"USDT",live:"socket",params:{symbol:["BTC-USDT"],period:["1h"]},try:params}}
+  symbols:{"*-USDT":"USDT"},
+  gives:{candles:{kind:"candle@1",live:"socket",params:{symbol:["BTC-USDT"],period:["1h"]},try:params}}
 };
 const code=`
 const params={symbol:"BTC-USDT",period:"1h"};

@@ -18,7 +18,8 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
     const kinds=["candles","volume"] as const;
     let menu:Menu={block:"chart",title:"行情",panes:kinds.map(as=>({layers:[{as,feed}]}))};
     const view=new View();
-    const paint=screen(term,view);
+    const modules=new Map([[feed.module,{name:feed.module,title:layers.candles.name,about:"",gives:{candles:s.out}}]]);
+    const paint=screen(term,view,modules);
     view.reset(60000,false,820,60000*86-1);
     const {from,to}=view.range;
     for(let at=from;at<to;at+=60000)
@@ -74,7 +75,7 @@ test("按原像素拼回矩形，与独立整帧比较涨跌、价签、选区�
       await paint(menu,data,"");
       const fresh=screen({...term,picture:async bytes=>{
         expect(copy.equals(bytes)).toBe(true);
-      }},view);
+      }},view,modules);
       await fresh(menu,data,"");
     }
   } finally {term.close();}

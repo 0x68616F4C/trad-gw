@@ -1,5 +1,6 @@
 {
   "name": "trade@1",
+  "measures": {"price": "quote", "size": "amount"},
   "fields": {
     "price": "positive",
     "size": "positive",

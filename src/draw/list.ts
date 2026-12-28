@@ -7,7 +7,7 @@ export type List = Pick<Scene,"w"|"h"|"ratio"|"theme"|"title"|"state"> & {
   items: Item[];
   offset: number;
   fields: string[];
-  units?: {amount?:string;price?:string};
+  units?: Record<string,string>;
 };
 
 export const digitsFont='13px Menlo, "Courier New", monospace';

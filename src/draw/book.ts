@@ -70,7 +70,7 @@ export function book(g:Context,s:List) {
       g.fillText(format(diff,priceDigits),x(2),middle,col);
       g.font=digitsFont;
       g.fillStyle=c.muted;
-      const places=Math.max(2,Math.min(12,1-Math.floor(Math.log10(percent))));
+      const places=Math.max(2,Math.min(12,1-Math.floor(Math.log10(Math.abs(percent)))));
       g.fillText(format(percent,places)+"%",x(3),middle,col-4);
     } else g.fillText("—",x(3),middle);
     return page;

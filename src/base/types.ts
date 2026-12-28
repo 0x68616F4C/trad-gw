@@ -26,16 +26,19 @@ export type Manifest = {
   goes?: { http: string[]; socket: string[] };
   /** 算的模块才有。before：往前多给几条 */
   needs?: Record<string, { kind: string; before?: number }>;
+  /** 取数按顺序匹配，* 是非空币名，值为计价。 */
+  symbols?: Record<string, string>;
   gives: Record<string, Output>;
 };
 
 export type Output = {
+  title?: string;
   kind: string;
   /** socket：长连接。{ every }：隔多少毫秒取一次。不写：只有过去的。算的模块不用写 */
   live?: "socket" | { every: number };
   /** 不写或 true 可补历史，false 不可补，recent 只能在接通时取最近一段 */
   past?: boolean | "recent";
-  /** 单位，值是一个数的种类要写。带周期的写全，比如“% / 8 小时” */
+  /** 价格默认计价，计算默认继承输入，“币”表示币名。带周期的写全，比如“% / 8 小时” */
   unit?: string;
   params: Record<string, ParamSpec>;
   /** 上线前拿什么设置去试，比如 { symbol: "BTC-USDT", period: "1h" } */

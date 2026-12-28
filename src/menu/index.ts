@@ -6,7 +6,7 @@ export type Menu =
   | { block: "book"; title: string; feed: Feed }
   | { block: "table"; title: string; feed: Feed };
 
-type Look = (feed: Feed) => { kind: string; unit: string } | string;
+type Look = (feed: Feed) => { kind: string; unit: string; quote?: string } | string;
 const depthLimit = 8;
 const countLimit = 32;
 
@@ -31,7 +31,7 @@ function list(x: unknown, path: string): unknown[] {
   return Array.from(x);
 }
 
-function parse(x: unknown, path: string, look: Look, depth = 1): { feed: Feed; kind: string; unit: string } {
+function parse(x: unknown, path: string, look: Look, depth = 1): { feed: Feed; kind: string; unit: string; quote?: string } {
   if (depth > depthLimit) throw Error(`${path} 数据最多嵌套 ${depthLimit} 层，请缩短 from 输入链`);
   const f = object(x, path, ["module", "output", "params", "from"]);
   const module = word(f.module, path + ".module");
@@ -78,9 +78,10 @@ export function checkMenu(menu: unknown, look: Look): Menu {
       if (typeof as !== "string" || !Object.hasOwn(layers, as))
         throw Error(key + ".as 请填 " + Object.keys(layers).join("、"));
       const data = resolve(feed, key + ".feed", layers[as as keyof typeof layers].kinds);
-      if (unit !== undefined && unit !== data.unit)
-        throw Error(`${key} 的单位「${data.unit}」与同格「${unit}」不同，请先换算或分成两格 panes`);
-      unit = data.unit;
+      const axis = as === "dots" ? data.quote ?? data.unit : data.unit;
+      if (unit !== undefined && unit !== axis)
+        throw Error(`${key} 的单位「${axis}」与同格「${unit}」不同，请先换算或分成两格 panes`);
+      unit = axis;
       return { as, feed: data.feed };
     }) };
   });
