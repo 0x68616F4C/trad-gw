@@ -114,7 +114,9 @@ export function pictures(write:(s:string)=>void) {
 
       if (reuse && local && edits && rects) {
         if (!rects.length) return;
-        if (rects.length<=16 && rects.reduce((sum,r)=>sum+r.w*r.h,0)<w*h/2) {
+        // 小图合并后可能超过半屏，仍比重传整图便宜。大图限制临时缓冲区。
+        const limit=w*h<=512*1024?w*h*0.9:w*h/2;
+        if (rects.length<=16 && rects.reduce((sum,r)=>sum+r.w*r.h,0)<limit) {
           if (await patch(rgba,w,rects) || closed || token!==id) return;
           edits=false;
         }

@@ -88,10 +88,11 @@ export function track(canvas:Canvas,ratio:number) {
     stroke(){line(false);},
   };
   function render(pixels:Buffer,w:number,h:number) {
-    const areas=changed(w,h);
+    // 列表常有多行累计量一起变化，少传几块能省下逐块建文件和等回执的开销。
+    const numeric=current.some(p=>p.digits);
+    const areas=changed(w,h,numeric?3:10);
     const list=areas.length>16?[{x:0,y:0,w,h}]:areas;
     const step=canvas.height-8;
-    const numeric=prior.some(p=>p.digits);
     if(!list.length)return list;
     if(numeric){
       ctx.font=digitsFont;
@@ -144,7 +145,7 @@ export function track(canvas:Canvas,ratio:number) {
     }
     return list;
   }
-  function changed(w:number,h:number) {
+  function changed(w:number,h:number,limit:number) {
     const areas:Box[]=[];
     function include(p:Box) {
       const x=Math.max(0,Math.floor(p.x*ratio)-2),y=Math.max(0,Math.floor(p.y*ratio)-2);
@@ -194,7 +195,7 @@ export function track(canvas:Canvas,ratio:number) {
       }
     } else areas.push({x:0,y:0,w,h});
     // 累计量会同时改变很多行，优先合并多带像素最少的两片。
-    while(areas.length>10 && areas.length<=64) {
+    while(areas.length>limit && areas.length<=64) {
       let cost=Infinity,first=0,second=0;
       let joined:Box|undefined;
       for(let i=0;i<areas.length;i++) for(let j=0;j<i;j++) {

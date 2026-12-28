@@ -52,7 +52,10 @@ test("成交按时间倒序，窄屏保留方向，停更时去色，滚到底�
 });
 
 test("盘口局部重画与整图一致，切换深度、变更买一卖一、同宽数字和断流不残留",()=>{
-  const w=1200,h=1400;
+  for(const [w,h] of [[546,805],[1200,1400]] as const) compare(w,h);
+});
+
+function compare(w:number,h:number) {
   const full=createCanvas(w,h);
   const t=track(createCanvas(w,168),2);
   const bytes=Buffer.alloc(w*h*4);
@@ -66,11 +69,11 @@ test("盘口局部重画与整图一致，切换深度、变更买一卖一、�
     const s={...scene,w,h,offset:i>7?5:0,items:[{at:1,known:1,v:{ask,bid}}]};
     if(i===10)s.state={tone:"stale",text:"停在 12:00:00"};
     book(t.pen,s);
-    t.render(bytes,w,h);
+    expect(t.render(bytes,w,h).length).toBeLessThanOrEqual(3);
     book(full.getContext("2d"),s);
     expect(bytes.equals(full.data()),"第 "+i+" 帧").toBe(true);
   }
-});
+}
 
 test("单位跟随品种，历史点为灰色，只有实时点为绿色",()=>{
   const t={...scene,w:1200,units:{amount:"ETH",size:"ETH",price:"USDT"}};
