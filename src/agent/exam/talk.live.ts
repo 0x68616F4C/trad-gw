@@ -32,7 +32,7 @@ async function run(id:number,ai:AI,dir:string){
   }finally{await s.close()}
 }
 // 不指定题号就连开始页、九种行情和新增来源一起跑。真交易所同站串行。
-const root="/tmp/gw-orch/talk";
+const root="/tmp/gw-talk";
 mkdirSync(root,{recursive:true,mode:0o700});
 const dir=mkdtempSync(root+"/medium-");
 console.log(dir);

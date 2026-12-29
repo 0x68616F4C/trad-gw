@@ -1,5 +1,5 @@
 import {open,test,expect,type App} from "nsh/test"
-const dir="/tmp/gw-orch/deskui-shots/"
+const dir="/tmp/gw-page-"
 let draws=true
 async function capture(app:App,name:string){
   expect(app.texts().length>0).toBe(true)

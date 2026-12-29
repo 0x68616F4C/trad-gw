@@ -13,8 +13,8 @@ export function boot(start:Launch,saveFile=FileDialog.saveFile,reveal=revealPath
     function go(v:Page){
       if(page()===v)return
       page.set(v)
-      if(v==="AI")void d.inspect("ais")
-      if(v==="通用"||v==="数据")void d.inspect("host")
+      if(v==="AI")d.inspect("ais")
+      if(v==="通用"||v==="数据")d.inspect("host")
       void d.refresh(true)
     }
     cleanup(Application.on("reopen",()=>Window.get("main")?.focus()))

@@ -22,34 +22,37 @@ export function store(start:Launch){
     notice.set(s)
     timer=setTimeout(()=>notice.set(""),5000)
   }
-  let session=0, hostId=0, aiId=0
+  let session=0
   const api=link(start,()=>{
     connected=true
     void refresh(true)
-    void inspect("all")
+    inspect("all")
   },()=>{
     session++
+    delete asking.host;delete asking.ais
     connected=false
     status.set("连不上，正在重连")
   },step.set)
   const ask=api.ask
 
-  // 登录检查会启动外部程序，和行情轮询分开。较早的查询不能覆盖之后的设置。
-  async function inspect(what:"all"|"host"|"ais"){
-    if(!visible()||!connected)return
-    const turn=session
-    const h=what!=="ais"?++hostId:0,a=what!=="host"?++aiId:0
-    const fail=(e:unknown)=>{if(turn===session)say(explain(e))}
-    await Promise.all([
-      h&&ask("host").then(v=>{if(turn===session&&h===hostId)host.set(v)},fail),
-      a&&ask("ais").then(v=>{if(turn===session&&a===aiId)ais.set(v)},fail)
-    ])
+  // 登录检查会启动外部程序，和行情轮询分开。同时只问一次，改了设置或断线就不认在途的回答。
+  const asking:{host?:object,ais?:object}={}
+  async function look<K extends "host"|"ais">(key:K,save:(v:Result<K>)=>void){
+    if(!visible()||!connected||asking[key])return
+    const mine=asking[key]={}
+    try{const v=await ask(key);if(asking[key]===mine)save(v)}
+    catch(e){if(asking[key]===mine)say(explain(e))}
+    finally{if(asking[key]===mine)delete asking[key]}
+  }
+  function inspect(what:"all"|"host"|"ais"){
+    if(what!=="ais")void look("host",host.set)
+    if(what!=="host")void look("ais",ais.set)
   }
   async function setHost(key:"login"|"recovery",on:boolean){
     const turn=session
     const value=await ask(key,{on})
     if(turn!==session)return
-    hostId++
+    delete asking.host
     host.update(old=>old?{...old,[key]:value[key]}:value)
   }
   function refresh(full=false){
@@ -111,13 +114,11 @@ export function store(start:Launch){
     try{await action();await refresh(true);return true}
     catch(e){say(explain(e));return false}
   }
-  let started=false
+  // 子进程归启动它的那段代码管，那段一重跑就会杀掉它。所以在组件里启动，也不让组件跟着“是否可见”重跑。
+  untracked(api.connect)
   effect(()=>{
     if(visible()){
-      untracked(()=>{
-        if(started){void refresh(true);void inspect("all")}
-        else {started=true;api.connect()}
-      })
+      untracked(()=>{if(!reading)void refresh(true);inspect("all")})
       const poll=setInterval(()=>{if(connected)void refresh(!online())},2000)
       cleanup(()=>clearInterval(poll))
     }

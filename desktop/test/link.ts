@@ -13,10 +13,10 @@ export function fake(scene:string):Launch {
     const later=(fn:()=>void,ms:number)=>setTimeout(fn,ms)
     const markets=[okx,binance,hyper].map((m,i)=>({...m,builtin:i===0}))
     const exe="/Applications/行情网关.app/Contents/Resources/nsh/assets/bin/gw"
-    const host={build:scene==="dev"?"dev":"1798508482060-9a3337f0-9278-4895-ac1c-bf71fce90485",home:"/Users/naoki/.gateway",
+    const host={build:scene==="dev"?"dev":"1798508482060-9a3337f0-9278-4895-ac1c-bf71fce90485",home:"/Users/me/.gateway",
       disk:263592,login:"off",rex:scene!=="norex",markets,
       recovery:{on:false,title:"Rex 重启后自动恢复图",details:
-        "开启会在 /Users/naoki/.config/rex/init.lua 添加两条规则，关闭只移除网关写入的片段。\nresume.trust.gw 允许启动 "+exe+"\nresume.trust.gw-block 允许同一程序启动 block 编号"}}
+        "开启会在 /Users/me/.config/rex/init.lua 添加两条规则，关闭只移除网关写入的片段。\nresume.trust.gw 允许启动 "+exe+"\nresume.trust.gw-block 允许同一程序启动 block 编号"}}
     const empty=scene==="empty"
     const modules=empty?[]:["OKX 公开行情","币安现货行情与逐笔成交","资金费率年化与结算间隔"].map((title,i)=>({
       name:["okx","binance","annual"][i],live:true,n:3,errors:i===0?["连接失败 ECONNRESET","行情时间不对"]:[],

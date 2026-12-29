@@ -46,7 +46,7 @@ export function Markets(p:{d:Desk}){
   const adding=signal(false),selected=signal("")
   const source=()=>d.data().modules.find(m=>m.name===selected())
   // 查登录要等几百毫秒，先用上次的结果打开，查完自己更新。
-  function open(){adding.set(true);void d.inspect("all")}
+  function open(){adding.set(true);d.inspect("all")}
   const add=()=> <Action add primary={!adding()} title="添加行情" disabled={!d.online()||!d.host()} press={open}/>
   return <If when={source()} else={
     <Screen title="行情" action={<If when={d.data().modules.length}>{add()}</If>}>
