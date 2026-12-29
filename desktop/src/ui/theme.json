@@ -1,0 +1,25 @@
+{
+  "name": "行情网关",
+  "cssVars": {
+    "light": {
+      "paper": "#ffffff",
+      "ink": "#192232",
+      "muted": "#5b697d",
+      "grid": "#e9edf2",
+      "up": "#008c72",
+      "down": "#df364f",
+      "blue": "#2869db",
+      "gold": "#b57108"
+    },
+    "dark": {
+      "paper": "#10141c",
+      "ink": "#e9eef6",
+      "muted": "#939fb2",
+      "grid": "#212833",
+      "up": "#17bd95",
+      "down": "#f35469",
+      "blue": "#659fff",
+      "gold": "#f4b75e"
+    }
+  }
+}
