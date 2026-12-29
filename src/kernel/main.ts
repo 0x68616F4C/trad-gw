@@ -70,8 +70,12 @@ export function openKernel(o:Options) {
   const timer=alarm(now,()=>{
     if (idle===Infinity || closing) return;
     if (now()<idle) timer.at(idle);
-    else if (!store!.kept().length) void close();
+    else if (!keeps()) void close();
   });
+  function keeps() {
+    // 数据目录被删后就读不出来了，没人用也要退。
+    try {return store!.kept().length>0;} catch(e) {log(home,String(e));return false;}
+  }
   function count(n:number) {
     timer.cancel();
     idle=n || closing ? Infinity : now()+600000;
@@ -90,7 +94,7 @@ export function openKernel(o:Options) {
     } catch(e) {
       log(home,String(e));
     } finally {
-      store?.close();
+      try {store?.close();} catch(e) {log(home,String(e));}
       log(home,"退出 "+process.pid);
       rmSync(pid,{force:true});
       try {

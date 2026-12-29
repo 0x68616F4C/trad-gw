@@ -149,6 +149,21 @@ test("开图、选区、修订收盘不改标记、离开满三十秒停连，�
   await until(()=>messages.some(x=>(x.do==="now"||x.do==="past") && x.items.some(r=>r.at===end+m)));
 });
 
+test("数据目录中途被删，没人用时内核仍会退出",async()=>{
+  const home=mkdtempSync("/tmp/gw-gone-");
+  let time=end;
+  const kernel=openKernel({home,build:"test",now:()=>time,approve:async()=>"no"});
+  try {
+    rmSync(home,{recursive:true,force:true});
+    time+=600001;
+    const left=await Promise.race([kernel.gone.then(()=>true),Bun.sleep(1500).then(()=>false)]);
+    expect(left).toBe(true);
+  } finally {
+    await kernel.close();
+    rmSync(home,{recursive:true,force:true});
+  }
+});
+
 test("空闲期限用可拨快的钟，一直收不退出",async()=>{
   const {guest,kernel,step} = setup();
   const c = await guest("start");
