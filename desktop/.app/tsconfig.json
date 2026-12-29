@@ -1,1 +1,0 @@
-{"extends":"./.nsh/tsconfig.json","include":["*.tsx","../src","../test","../.shots"]}

@@ -1,7 +1,7 @@
 import {open,test,expect,type AccessibilityNode} from "nsh/test"
 
 async function setup(scene="normal"){
-  const a=await open("../test/Fixture.tsx",{storage:{scene},width:760,height:520,platform:"macos",reducedMotion:true})
+  const a=await open("./fixture.tsx",{storage:{scene},width:760,height:520,platform:"macos",reducedMotion:true})
   function names(node:AccessibilityNode){
     if(node.role)expect(!!node.name).toBe(true)
     for(const n of node.children)names(n)

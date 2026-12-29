@@ -2,7 +2,7 @@ import {expect,open,test} from "nsh/test"
 
 const key="label:启用 OKX"
 async function desk(scene:string){
-  const a=await open("../test/Fixture.tsx",{platform:"macos",width:860,height:600,storage:{scene},clock:{}})
+  const a=await open("./fixture.tsx",{platform:"macos",width:860,height:600,storage:{scene},clock:{}})
   const tick=(ms:number)=>a.clock!.runFor(ms)
   const checked=()=>a.accessibility(key)?.checked
   await tick(60)

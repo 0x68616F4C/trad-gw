@@ -2,7 +2,7 @@ import {open,test,expect} from "nsh/test"
 const dir="/tmp/gw-orch/deskui-shots/"
 for(const scene of ["normal","empty","missing","login","approve","write","check","denied","norex","offline","fail","done"]){
   test(scene,async()=>{
-    const app=await open("../test/Fixture.tsx",{width:860,height:600,platform:"macos",storage:{scene}})
+    const app=await open("./fixture.tsx",{width:860,height:600,platform:"macos",storage:{scene}})
     const press=async(s:string)=>{await app.press(s);await app.wait(160)}
     const snap=async(name:string)=>{
       for(const mode of ["light","dark"] as const){
@@ -58,7 +58,7 @@ for(const scene of ["normal","empty","missing","login","approve","write","check"
   },45000)
 }
 test("最小窗口和大字",async()=>{
- const a=await open("../test/Fixture.tsx",{platform:"macos",width:760,height:520,fontScale:1.2,reducedMotion:true})
+ const a=await open("./fixture.tsx",{platform:"macos",width:760,height:520,fontScale:1.2,reducedMotion:true})
  const shot=async(name:string)=>{
    for(const mode of ["light","dark"] as const){
      await a.setColorScheme(mode)
@@ -78,7 +78,7 @@ test("最小窗口和大字",async()=>{
  await shot("add")
 },30000)
 test("控件",async()=>{
-  const a=await open("../test/Controls.tsx",{width:860,height:680,platform:"macos",reducedMotion:true})
+  const a=await open("./controls.tsx",{width:860,height:680,platform:"macos",reducedMotion:true})
   await a.keyboard.press("tab")
   await a.keyboard.press("tab")
   for(const mode of ["light","dark"] as const){

@@ -1,5 +1,5 @@
 {
-  "entry":".app/App.tsx",
+  "entry":"App.tsx",
   "name":"行情网关", "id":"local.gw.desktop", "appearance":"system","theme":"src/ui/theme.json",
   "window":{"title":"行情网关","defaultSize":{"width":860,"height":600},"minSize":{"width":760,"height":520},"titleBar":{"style":"hidden","height":48}},
   "assets":["bin/gw"],
