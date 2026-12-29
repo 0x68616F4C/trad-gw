@@ -26,7 +26,7 @@ export function link(start:Launch,refresh:()=>void,offline:()=>void,progress:(s:
     try{
       const x=row(JSON.parse(line))
       if(x.do==="link"){
-        if(x.on===false) reset()
+        if(x.on===false) offline()
         else if(x.on===true) refresh()
         else reset()
         return
@@ -57,5 +57,5 @@ export function link(start:Launch,refresh:()=>void,offline:()=>void,progress:(s:
       try{child.write(JSON.stringify({...args,id,do:op})+"\n")}catch{reset()}
     })
   }
-  return {connect,ask,reset,close(){stopped=true;clearTimeout(retry);reset()}}
+  return {connect,ask,close(){stopped=true;clearTimeout(retry);reset()}}
 }

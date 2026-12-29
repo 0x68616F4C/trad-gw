@@ -15,11 +15,9 @@ async function setup(scene="normal"){
 test("侧栏、备份、一直收",async()=>{
   const {a,keys}=await setup()
   await keys("tab down tab enter")
-  expect(a.accessibility("label:保存到")?.role).toBe("textbox")
-  await keys("tab tab enter")
   expect(a.texts().join("")).toContain("已备份到")
   await keys("tab space")
-  expect(a.accessibility("label:一直收 OKX · K 线 · BTC-USDT · 1 小时")?.checked).toBe("true")
+  expect(a.accessibility("label:一直收 OKX 公开行情 · K 线 · BTC-USDT · 1 小时")?.checked).toBe("true")
 })
 test("AI 默认选项和复制",async()=>{
   const {a,keys}=await setup()
@@ -31,7 +29,7 @@ test("AI 默认选项和复制",async()=>{
 test("涨跌、启动和恢复",async()=>{
   const {a,keys}=await setup()
   await keys("tab down down down tab right tab space tab space")
-  for(const [name,v] of [["红涨绿跌","true"],["开机启动","true"],["Rex 重启后恢复图","false"]])
+  for(const [name,v] of [["红涨绿跌","true"],["开机启动","true"],["Rex 重启后自动恢复图","true"]])
     expect(a.accessibility("label:"+name)?.checked).toBe(v)
 })
 test("选择币种、提交、取消等待",async()=>{
@@ -39,7 +37,7 @@ test("选择币种、提交、取消等待",async()=>{
   await keys("tab tab enter tab tab space down enter")
   expect(a.accessibility("label:币种")?.value).toBe("ETH")
   await keys("tab tab tab tab enter")
-  expect(a.texts()).toContain("等你按指纹")
+  expect(a.texts()).toContain("请批准访问 www.okx.com、ws.okx.com")
   await keys("escape")
   expect(a.shows("role:dialog[添加行情]")).toBe(false)
 })
@@ -49,7 +47,7 @@ test("返回焦点、详情和确认",async()=>{
   expect(a.texts()).toContain("允许的网站")
   await keys("tab tab tab enter")
   expect(a.texts().join("")).toContain("ETH-USDT")
-  await keys("escape tab enter")
+  await keys("escape tab tab enter")
   expect(a.texts().join("")).toContain("计算结果")
   await keys("tab enter")
   expect(a.shows("label:退回第 2 版")).toBe(false)

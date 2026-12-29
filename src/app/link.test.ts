@@ -28,7 +28,7 @@ test("空 PATH 启动，登录脚本的杂音不进协议，慢脚本不挡查�
     expect(rows[1]?.err).toBeString();
     expect(rows[2]?.ok).toMatchObject({blocks:[]});
     expect(rows.find(x=>x.id===2)?.ok).toMatchObject({rex:true});
-    expect(rows.find(x=>x.id===4)?.ok).toContainEqual(expect.objectContaining({path:home+"/codex"}));
+    expect(rows.find(x=>x.id===4)?.ok).toContainEqual(expect.objectContaining({path:home+"/codex",help:""}));
     for(let i=0;i<100&&!readFileSync(home+"/calls","utf8").includes("events");i++)await Bun.sleep(10);
     expect(readFileSync(home+"/calls","utf8")).toContain("events");
     p.stdin.end();

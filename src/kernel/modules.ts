@@ -295,7 +295,7 @@ export function openModules({ store, net, approve, now }: Options) {
         manifest: structuredClone(manifest),
         live,
         versions: store.recentVersions(name).map(v => ({
-          n: v.n, at: v.at, ok: !v.hidden && passed(v.checks), live: live && n === v.n,
+          n: v.n, at: v.at, ok: !v.hidden && passed(v.checks), live: live && n === v.n, ...v.hidden && { hidden: true as const },
         })),
         errors: [...errors.get(name) ?? []],
       };

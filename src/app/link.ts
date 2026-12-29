@@ -16,7 +16,7 @@ async function aiInfo(id:typeof agents[number]){
   const command=gatewayArgv().map(s=>"'"+s.replaceAll("'","'\\''")+"'").join(" ")+" mcp";
   const i=agents.indexOf(id);
   const state=await status(id);
-  const help={ready:"已登录",missing:"请安装 "+names[i],login:i?"claude auth login":"codex login",
+  const help={ready:"",missing:i?"curl -fsSL https://claude.ai/install.sh | bash":"npm install -g @openai/codex",login:i?"claude auth login":"codex login",
     unknown:i?"claude auth status":"codex login status"}[state];
   return {id,title:names[i],state,path:Bun.which(id,{PATH:process.env.PATH}),help,
     connect:id+" mcp add "+(i?"--scope user ":"")+"gateway -- "+command};

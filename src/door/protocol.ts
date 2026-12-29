@@ -48,7 +48,7 @@ export type Block = { block: string; menu: Menu; where?: string; beside?: string
 export type Found = {
   modules: {
     name: string; n: number | null; manifest?: Manifest; live: boolean; errors: string[];
-    versions: { n: number; ok: boolean; at: number; live: boolean }[];
+    versions: { n: number; ok: boolean; at: number; live: boolean; hidden?: true }[]; // hidden：退回时收起的，不是检查没过
   }[];
   sessions: { session: string; marks: number }[];
   feeds: { feed: Feed; key: string; state: State; always: boolean; who: string[] }[];

@@ -2,7 +2,7 @@ import {setTimeout as sleep} from "node:timers/promises";
 import {launch,type AI} from "../agent/launch";
 import {gatewayArgv,type Client,type Found} from "../door";
 import {approval,type Stage} from "../door/desktop";
-import {human} from "./human";
+import {problem} from "./human";
 import okx from "./starters/okx.json";
 import binance from "./starters/binance.json";
 import hyper from "./starters/hyperliquid.json";
@@ -10,14 +10,6 @@ import template from "./starters/template.json";
 import manifest from "../../modules/okx/manifest.json";
 import code from "../../modules/okx/module.js" with {type:"text"};
 
-export function problem(detail:string){
-  const reason=/许可|批准/.test(detail)?"网站未获批准，请重新申请":
-    /超时|断开|连接失败/.test(detail)?"行情没接通，请检查网络后重试":
-    /known|\bat\b|时间/.test(detail)?"行情时间不对，请让 AI 修正模块":
-    /read|解码|解析/.test(detail)?"模块没读懂行情，请让 AI 修正读法":
-    /缺少|字段/.test(detail)?"行情字段不对，请让 AI 修正模块":"模块检查出错，请让 AI 查看并修复";
-  return {reason,full:reason+"。详情："+human(detail)};
-}
 export const choices=[okx,binance,hyper];
 export const agents:AI[]=["codex","claude"];
 export const names=["Codex","Claude Code","自带 OKX"];

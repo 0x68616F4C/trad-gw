@@ -3,5 +3,5 @@
   "name":"行情网关", "id":"local.gw.desktop", "appearance":"system","theme":"src/ui/theme.json",
   "window":{"title":"行情网关","defaultSize":{"width":860,"height":600},"minSize":{"width":760,"height":520},"titleBar":{"style":"hidden","height":48}},
   "assets":["bin/gw"],
-  "capabilities":{"windows":true,"clipboard":true,"process":{"env":["GW_HOME"]}}
+  "capabilities":{"windows":true,"clipboard":true,"picker":true,"process":{"env":["GW_HOME"]}}
 }

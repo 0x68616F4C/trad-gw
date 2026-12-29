@@ -73,6 +73,7 @@ test("样本一次上线，真实 hub 接手，首根收盘核对，退回、停
   m.rollback("user", "fake", 1);
   expect(store.active("fake")).toBe(1);
   expect(store.versions("fake")[1]?.hidden).toBeTrue();
+  expect(m.list()[0]?.versions.map(v=>[v.n,v.ok,v.hidden])).toEqual([[2,false,true],[1,true,undefined]]);
   expect(m.source("fake")?.version.n).toBe(1);
   m.stop("user", "fake");
   expect(m.source("fake")).toBeNull();

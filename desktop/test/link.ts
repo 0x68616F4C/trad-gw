@@ -1,3 +1,7 @@
+import okx from "../../src/app/starters/okx.json"
+import binance from "../../src/app/starters/binance.json"
+import hyper from "../../src/app/starters/hyperliquid.json"
+import template from "../../src/app/starters/template.json"
 import {row,str} from "../src/read"
 import type {Launch} from "../src/link"
 
@@ -7,28 +11,33 @@ export function fake(scene:string):Launch {
     attempt++
     const emit=(x:unknown)=>send(JSON.stringify(x))
     const later=(fn:()=>void,ms:number)=>setTimeout(fn,ms)
-    const markets=["OKX","Binance"].map((title,i)=>({title,name:title.toLowerCase(),hosts:[i?"api.binance.com":"www.okx.com"],builtin:!i,
-      coins:["BTC","ETH","SOL"],periods:["1m","15m","1h","4h"]}))
-    const host={build:"1.0.3",home:"/Users/naoki/.gw",disk:1240000000,login:"off",rex:scene!=="norex",
-      recovery:{on:true,title:"Rex 重启后恢复图",details:"在 ~/.config/rex/init.lua 里允许恢复开始页和行情图。"},markets}
+    const markets=[okx,binance,hyper].map((m,i)=>({...m,builtin:i===0}))
+    const exe="/Applications/行情网关.app/Contents/Resources/nsh/assets/bin/gw"
+    const host={build:scene==="dev"?"dev":"1798508482060-9a3337f0-9278-4895-ac1c-bf71fce90485",home:"/Users/naoki/.gateway",
+      disk:263592,login:"off",rex:scene!=="norex",markets,
+      recovery:{on:false,title:"Rex 重启后自动恢复图",details:
+        "开启会在 /Users/naoki/.config/rex/init.lua 添加两条规则，关闭只移除网关写入的片段。\nresume.trust.gw 允许启动 "+exe+"\nresume.trust.gw-block 允许同一程序启动 block 编号"}}
     const empty=scene==="empty"
-    const modules=empty?[]:["OKX","Binance","移动平均线"].map((title,i)=>({
-      name:markets[i]?.name??"mean",live:true,n:3,errors:i===1?["连接中断，请检查网络"]:[],
-      manifest:{title,about:"",goes:i<2?{http:markets[i].hosts,socket:[]}:undefined,
-        gives:{bars:{title:i===2?"收盘均价":"K 线",kind:"bars"},...i===0?{book:{title:"买卖盘",kind:"book"},trades:{title:"成交",kind:"trades"}}:{}}},
-      versions:[3,2,1].map(n=>({n,at:1000,ok:true,live:n===3}))
+    const modules=empty?[]:["OKX 公开行情","币安现货行情与逐笔成交","资金费率年化与结算间隔"].map((title,i)=>({
+      name:["okx","binance","annual"][i],live:true,n:3,errors:i===0?["连接失败 ECONNRESET","行情时间不对"]:[],
+      manifest:{title,about:"",goes:i<2?{http:[markets[i].hosts[0]],socket:[markets[i].hosts[1]]}:undefined,
+        gives:{candles:{title:i===2?"年化资金费率":"K 线",kind:"candles"},...i===0?{book:{title:"买卖盘",kind:"book"},trades:{title:"成交",kind:"trades"}}:{}}},
+      versions:(i?[4,3,2,1]:[3,2,1]).map(n=>({n,at:1798508482060-(4-n)*3600000,ok:n!==4&&n!==1,live:n===3,...i===2&&n===4&&{hidden:true}}))
     }))
     const feeds=empty?[]:["BTC","ETH","SOL","DOGE","ADA","XRP","LTC","DOT"].map((symbol,i)=>({
-      key:symbol,feed:{module:"okx",output:"bars",params:{symbol:symbol+"-USDT",period:i%2?"15m":"1h"}},
-      state:{is:"live",last:1000},always:i%3===1,who:i%3===1?[]:["图表"]
+      key:symbol,feed:{module:"okx",output:"candles",params:{symbol:symbol+"-USDT",period:i%2?"15m":"1h"}},
+      state:i===0&&scene==="down"?{is:"down",why:"连接失败"}:{is:"live",last:1798508482060},
+      always:i%3===2,who:i%3===2?[]:["block:"+(i+1)]
     }))
-    const blocks=feeds.slice(0,2).map(({feed},i)=>({block:String(i+1),menu:{title:feed.params.symbol,block:"chart",panes:[{layers:[{feed}]}]}}))
-    const settings={permits:markets.map(m=>({name:m.name,host:m.hosts[0]})),kept:[]}
-    const prefs:Record<string,string>={ai:"codex",colors:"green"}
-    const ais=["codex","claude"].map((id,i)=>({id,title:i?"Claude Code":"Codex",path:null,
-      state:scene==="missing"?"missing":scene==="login"?"login":"ready",
-      help:scene==="login"?id+" login":"npm install -g "+(i?"@anthropic-ai/claude-code":"@openai/codex"),
-      connect:id+" mcp add gw -- gw mcp"}))
+    const blocks=feeds.flatMap(({feed,who},i)=>who.map(where=>({block:String(i+1),where,
+      menu:{title:feed.params.symbol+" 现货 K 线",block:"chart",panes:[{layers:[{feed}]}]}})))
+    const settings={permits:empty?[]:markets.slice(0,2).flatMap(m=>m.hosts.map(host=>({name:m.name,host}))),kept:[]}
+    const prefs:Record<string,string>={ai:scene==="long"?"claude":"codex",colors:"green"}
+    const ais=["codex","claude"].map((id,i)=>({id,title:i?"Claude Code":"Codex",path:scene==="missing"?null:"/usr/local/bin/"+id,
+      state:scene==="missing"||scene==="builtin"||scene==="long"?"missing":scene==="login"?"login":"ready",
+      help:scene==="login"?(i?"claude auth login":"codex login"):scene==="missing"||scene==="long"?
+        (i?"curl -fsSL https://claude.ai/install.sh | bash":"npm install -g @openai/codex"):"",
+      connect:id+" mcp add "+(i?"--scope user ":"")+"gateway -- '"+exe+"' mcp"}))
     let job=0,count=0
     function write(line:string){
       const q=row(JSON.parse(line)), id=q.id
@@ -47,9 +56,14 @@ export function fake(scene:string):Launch {
           }
           if(scene==="broken"&&attempt===1)return send('{"id":')
           if(scene==="kill"&&attempt===1){later(exit,80)}
+          if(scene==="reconnect"&&count===1){
+            later(()=>emit({do:"link",on:false}),150)
+            later(()=>emit({do:"link",on:true}),2200)
+          }
           if(scene==="offline")later(()=>emit({do:"link",on:false}),300)
           return ok({modules,feeds,blocks,sessions:[],pick:null})
         case "host":return scene==="race"?later(()=>ok(host),50):ok(host)
+        case "draft":return ok({n:4,ok:false,checks:[{ok:false,say:"缺少成交字段"}]})
         case "settings":return ok(settings)
         case "ais":return ok(ais)
         case "setting":{
@@ -72,20 +86,25 @@ export function fake(scene:string):Launch {
           return ok(true)
         case "login":host.login=q.on?"on":"off";return ok(host)
         case "recovery":host.recovery.on=q.on===true;return ok(host)
-        case "backup":return ok(q.file)
-        case "prompt":return ok("请接入 "+q.market+" 的 "+q.coin+" 行情，按 "+q.period+" 画 K 线。")
+        case "backup":return scene==="reconnect"?later(()=>ok(q.file),300):scene==="exists"?err("备份文件已存在，请换一个文件名"):ok(q.file)
+        case "prompt":{
+          const m=markets.find(m=>m.name===q.market)!
+          const words:Record<string,string>={title:m.title,name:m.name,market:m.market,hosts:m.hosts.join("、"),
+            symbol:m.symbol.replace("{coin}",str(q.coin)),period:str(q.period)}
+          return ok(template.replace(/\{(\w+)\}/g,(_,key:string)=>words[key]))
+        }
         case "add":{
           job=id
           const push=(at:string,say:string)=>{if(job===id)emit({do:"step",at,say})}
-          if(q.ai===null)return ok({name:q.market,block:"1"})
-          push("approve","请按指纹批准访问")
+          if(scene==="auth")return err("请先确认 AI 已登录：codex login\n内部信息")
+          push("approve","请批准访问 www.okx.com、ws.okx.com")
           if(scene==="approve")return
-          if(scene==="denied")return later(()=>err("没批准"),150)
-          later(()=>push("write","正在接入行情"),100)
+          if(scene==="denied")return later(()=>err("没有批准，什么都没改"),150)
+          later(()=>push("write",q.ai?"Codex 正在写模块":"正在检查自带 OKX 模块"),100)
           if(scene==="write")return
-          later(()=>push("check","第 2 版，已通过 5 项检查"),220)
+          later(()=>push("check","第 1 版 · 7 项通过 · 已上线，正在摆图"),220)
           if(scene==="check")return
-          later(()=>{push("show","已摆到 Rex");ok({name:q.market,block:"1"})},400)
+          later(()=>{push("show","图已摆到 Rex");ok({name:q.market,block:"1"})},400)
           return
         }
         case "cancel":emit({id:job,err:"已取消"});job=0;return ok(true)

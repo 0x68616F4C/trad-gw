@@ -42,7 +42,7 @@ const manifest=shape({title:str,about:str,goes:optional(shape({http:strings,sock
   gives:dict(shape({title:optional(str),kind:str}))})
 const found=shape({
   modules:list(shape({name:str,live:bool,n:optional(num),manifest:optional(manifest),errors:strings,
-    versions:list(shape({n:num,ok:bool,live:bool,at:num}))})),
+    versions:list(shape({n:num,ok:bool,live:bool,at:num,hidden:optional(bool)}))})),
   feeds:list(shape({key:str,feed,always:bool,who:strings,
     state:shape({is:one("live","off","filling","down","error"),why:optional(str)})})),
   blocks:list(block)
@@ -53,6 +53,7 @@ const host=shape({build:str,home:str,disk:num,login:one("off","on","moved"),rex:
 const done=(x:unknown)=>x===true?true:invalid()
 export const step=shape({at:one("approve","write","check","show"),say:str})
 export const read={
+  draft:optional(shape({n:num,ok:bool,checks:list(shape({ok:optional(bool),say:str}))})),
   find:found,host,login:host,recovery:host,
   ais:list(shape({id:one("codex","claude"),title:str,state:one("ready","missing","login","unknown"),help:str,connect:str})),
   settings:shape({permits:list(shape({name:str,host:str}))}),

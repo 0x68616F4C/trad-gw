@@ -27,10 +27,15 @@ export function Sidebar(p:{page:Page,go:(page:Page)=>void,online:boolean,status:
 export function Dot(p:{online:boolean}){
   return <View class={p.online?"size-2 rounded-full bg-up":"size-2 rounded-full bg-gold"}/>
 }
-export function Screen(p:Kids&{title:string,action?:JSX.Element}){
+export function Screen(p:Kids&{title:string,back?:()=>void,action?:JSX.Element}){
   return <View class="flex-1">
     <View desktop={{windowDrag:true}} class="flex-row items-center gap-4 px-7 h-20">
-      <Text  class="flex-1 text-xl text-ink font-semibold">{p.title}</Text>{p.action}
+      <If when={p.back}>
+        <Button class={touch+" size-8 items-center justify-center rounded-md bg-grid"} accessibilityLabel="返回行情" onPress={()=>p.back?.()}>
+          <Icon name="back"/>
+        </Button>
+      </If>
+      <Text class="flex-1 text-xl text-ink font-semibold">{p.title}</Text>{p.action}
     </View>
     <Scroll class="flex-1" contentClass="grow gap-6 px-7 pb-7">{p.children}</Scroll>
   </View>
@@ -45,20 +50,24 @@ export function Group(p:Kids&{title?:string,note?:string}){
 export function Hint(p:{text:string,warn?:boolean}){
   return <Text class={p.warn?"text-sm text-ink":"text-sm text-muted"}>{p.text}</Text>
 }
-export function Notice(p:{text:string}){
-  return <If when={p.text}><View class="mx-7 mb-4 p-3 rounded-lg bg-gold/15" accessibilityLiveRegion="polite">
-    <Hint text={p.text} warn/>
+export function Notice(p:{text:string,reveal?:()=>void}){
+  return <If when={p.text}><View class="flex-row items-center gap-3 mx-7 mb-4 p-3 rounded-lg bg-gold/15" accessibilityLiveRegion="polite">
+    <View class="flex-1"><Hint text={p.text} warn/></View>
+    <If when={p.reveal}><Action title="在访达里显示" press={()=>p.reveal?.()}/></If>
   </View></If>
 }
-export function Row(p:Kids&{title:string,note?:string,issue?:string,first?:boolean,open?:()=>void,compact?:boolean}){
+function Code(p:{value:string}){
+  return <Text class="select-text font-mono text-sm text-ink">{p.value}</Text>
+}
+export function Row(p:Kids&{title:string,code?:boolean,codeNote?:boolean,note?:string,issue?:string,first?:boolean,open?:()=>void,compact?:boolean}){
   const body=()=> <View class="flex-1 gap-1">
-    <Text class="text-sm text-ink">{p.title}</Text>
-    <If when={p.note}><Hint text={p.note!}/></If>
+    <If when={p.code} else={<Text class="text-sm text-ink">{p.title}</Text>}><Code value={p.title}/></If>
+    <If when={p.note}><If when={p.codeNote} else={<Hint text={p.note!}/>}><Code value={p.note!}/></If></If>
     <If when={p.issue}><View class="flex-row items-center gap-2">
       <Dot online={false}/><Text class="flex-1 text-sm text-ink">{p.issue}</Text>
     </View></If>
   </View>
-  return <View class={"flex-row items-center gap-4 "+(p.compact?"min-h-12 py-2 ":"min-h-14 py-3 ")+(p.first?"":"border-t border-grid")}>
+  return <View class={"flex-row items-center gap-4 "+(p.compact?"min-h-11 py-1.5 ":"min-h-14 py-3 ")+(p.first?"":"border-t border-grid")}>
     <If when={!!p.open} else={body()}>
       <Button accessibilityLabel={p.title+" 详情"} class={touch+" flex-1 flex-row items-center gap-3 rounded-md p-2 -m-2"} onPress={()=>p.open?.()}>
         {body()}<Icon name="more"/>
@@ -102,15 +111,28 @@ export function Pick(p:Choice){
 export function Field(p:{name:string,value:string,change:(s:string)=>void,multi?:boolean,disabled?:boolean}){
   return <View class="gap-2"><Hint text={p.name}/>
     <Input disabled={p.disabled} role="textbox" accessibilityLabel={p.name} value={p.value} onChange={e=>p.change(e.value)} multiline={p.multi}
-      class={focus+" rounded-md border border-muted/50 text-sm text-ink px-2 py-2 hover:border-muted "+(p.multi?"h-20":"h-10")}/>
+      class={focus+" rounded-md border border-muted/50 text-sm text-ink px-2 py-2 hover:border-muted "+(p.multi?"h-28":"h-10")}/>
   </View>
 }
 export function Modal(p:Kids&{title:string,close:()=>void,buttons:JSX.Element,alert?:boolean}){
   return <Dialog open animation="none" role={p.alert?"alertdialog":"dialog"} accessibilityLabel={p.title}
-    onOpenChange={e=>{if(!e.open)p.close()}} backdropClass="bg-muted/30"
+    onOpenChange={e=>{if(!e.open)p.close()}} backdropClass="bg-black/35"
     class="m-auto w-[480px] max-h-[94%] gap-4 p-5 rounded-2xl bg-paper border border-grid">
     <Text class="text-lg font-semibold text-ink">{p.title}</Text>
     <Scroll class="shrink" contentClass="gap-3">{p.children}</Scroll>
     <View class="flex-row justify-end gap-2">{p.buttons}</View>
   </Dialog>
+}
+export function Stage(p:{title:string,done:boolean,current:boolean,note?:string}){
+  return <View class="flex-row gap-3 items-center min-h-8">
+    <View class="size-5 items-center justify-center">
+      <If when={p.done} else={<View class={p.current?"size-3 rounded-full bg-blue":"size-3 rounded-full border border-muted"}/>}>
+        <Icon name="check" accent/>
+      </If>
+    </View>
+    <View class="flex-1 gap-1">
+      <Text class={p.current?"text-sm font-semibold text-blue":p.done?"text-sm text-ink":"text-sm text-muted"}>{p.title}</Text>
+      <If when={p.note}><Hint text={p.note!} warn/></If>
+    </View>
+  </View>
 }

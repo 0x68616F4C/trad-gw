@@ -113,6 +113,7 @@ function found(x: Row) {
       number(v.at,"at");
       bool(v.ok,"ok");
       bool(v.live,"live");
+      if (v.hidden !== undefined) bool(v.hidden,"hidden");
     }
     if (m.manifest !== undefined) {
       const spec = row(m.manifest);
