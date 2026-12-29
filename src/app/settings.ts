@@ -6,7 +6,7 @@ import type {Client,Found,Result} from "../door";
 import {login} from "./login";
 import type {Page} from "./page";
 
-function usage(home:string){
+export function usage(home:string){
   function size(file:string){
     const stat=lstatSync(join(home,file),{throwIfNoEntry:false});
     return stat?.isFile()?stat.size:0;
@@ -15,7 +15,9 @@ function usage(home:string){
   const tmp=join(home,"tmp");
   if(lstatSync(tmp,{throwIfNoEntry:false})?.isDirectory())
     for(const name of readdirSync(tmp))files.push(join("tmp",name));
-  const bytes=files.reduce((n,f)=>n+size(f),0);
+  return files.reduce((n,f)=>n+size(f),0);
+}
+function format(bytes:number){
   return bytes>=1e9?(bytes/1e9).toFixed(2)+" GB":bytes>=1e6?(bytes/1e6).toFixed(1)+" MB":Math.ceil(bytes/1000)+" KB";
 }
 
@@ -36,7 +38,7 @@ export function settings(c:Client,page:Page,home:string,run:(f:()=>Promise<void>
     const [info,list,color]=await Promise.all([c.call({do:"settings"}),c.call({do:"find"}),c.call({do:"setting",key:"colors"})]);
     enabled=recovery?.state() ?? false;
     auto=job.state();
-    disk=usage(home);
+    disk=format(usage(home));
     data=info;found=list;red=color==="red";confirm="";
   }
   function draw(){

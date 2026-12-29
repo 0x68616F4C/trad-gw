@@ -1,5 +1,4 @@
 import { createConnection, type Socket } from "node:net";
-import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { Desk } from "../desk";
 import { gatewayHome, gatewayArgv } from "./index";
@@ -7,7 +6,7 @@ import { type Hello, type Ask, type Push, type Row, type Result, type Id, id, ol
 import { lines } from "./wire";
 import { push, reply } from "./replies";
 
-type Options = { home?: string; argv?: string[]; on?(message: Push): void; desk?: Desk };
+type Options = { path?: Promise<string>; link?(on:boolean):void; home?: string; argv?: string[]; on?(message: Push): void; desk?: Desk };
 export type Client = {
   call<A extends Ask>(request: A): Promise<Result<A["do"]>>;
   readonly connected: boolean;
@@ -105,6 +104,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
         } else send(peer,{do:"replace",build});
         return;
       }
+      const joinedBefore=joined;
       connected = joined = true;
       build=actual;
       clearTimeout(timeout);
@@ -120,6 +120,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
           if (where) saved.set(where,here);
         return saved;
       });
+      if (joinedBefore) options.link?.(true);
       ready.resolve(client);
       return;
     }
@@ -162,6 +163,7 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
     peer.once("close",()=>{
       const lost=connected && !closed;
       connected=false;
+      if (lost) options.link?.(false);
       if (lost) for (const sub of uses.keys()) {
         options.on?.({do:"state",sub,state:{is:"down",last:null,why:"网关已断开，正在重连"}});
       }
@@ -179,11 +181,17 @@ export async function connect(hello: Hello, options: Options = {}): Promise<Clie
       if (missing && performance.now()-lastLaunch>=600) {
         lastLaunch=performance.now();
         const argv=options.argv ?? gatewayArgv();
-        const child=spawn(argv[0]!,[...argv.slice(1),"kernel"],{
-          stdio:"ignore", detached:true, env:{...process.env,GW_HOME:options.home||process.env.GW_HOME?home:undefined,GW_BUILD:build},
-        });
-        child.on("error",()=>{});
-        child.unref();
+        try {
+          const child=Bun.spawn([...argv,"kernel"],{
+            stdin:options.path?"pipe":"ignore",stdout:"ignore",stderr:"ignore",detached:true,
+            env:{...process.env,GW_PATH_PIPE:options.path?"1":undefined,
+              GW_HOME:options.home||process.env.GW_HOME?home:undefined,GW_BUILD:build},
+          });
+          child.unref();
+          if(options.path)void options.path.then(async path=>{
+            if(child.stdin){child.stdin.write(path);await child.stdin.end()}
+          }).catch(()=>{}); // 另一份内核可能已抢到锁。
+        } catch { /* 启动失败时仍重试到连接超时。 */ }
       }
       retry=setTimeout(dial,40);
     });

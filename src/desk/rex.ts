@@ -5,7 +5,8 @@ import type { Baseline, Desk } from "./index";
 export const positionEnv = ["REX_BLOCK"];
 const block = /^block:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const sessionId = /^session:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const cmd = ["rex", "--autostart=false"];
+const program=()=>Bun.which("rex",{PATH:process.env.PATH});
+const cmd = () => [program()??"rex", "--autostart=false"];
 const invalid = () => new Error("无法识别 Rex 的返回值，请检查版本和会话");
 
 function object(v: unknown): Record<string, unknown> {
@@ -30,14 +31,14 @@ export function placed(data: unknown) {
 }
 
 async function call(args: string[], signal?: AbortSignal) {
-  const p = Bun.spawn([...cmd, ...args], { stdout: "pipe", stderr: "pipe", signal });
+  const p = Bun.spawn([...cmd(), ...args], { stdout: "pipe", stderr: "pipe", signal });
   const [code, out, err] = await Promise.all([p.exited, p.stdout.text(), p.stderr.text()]);
   if (code !== 0) throw new Error("请检查 Rex 会话和目标格子：" + err.trim());
   return object(JSON.parse(out));
 }
 
 async function* events(signal: AbortSignal) {
-  const p = Bun.spawn([...cmd, "events", "--json"], {
+  const p = Bun.spawn([...cmd(), "events", "--json"], {
     stdout: "pipe", stderr: "ignore", signal,
   });
   try {
@@ -182,6 +183,20 @@ export function view(data: unknown) {
   return { ids, focus };
 }
 
+export async function online(){
+  if(!program())return false;
+  try{await sessions(AbortSignal.timeout(2000));return true}catch{return false}
+}
+
+export async function running(id:string){
+  if(!block.test(id))return false;
+  const signal=AbortSignal.timeout(2000);
+  try{
+    const info=await call(["block","call","-s",id,"-b",id,"process"],signal);
+    return info.last_exit===null;
+  }catch{return signal.aborted} // 机器忙时问不到，不能当成已退出。
+}
+
 export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION): Desk {
   const recent = new Set<string>();
   function active(id: string) {
@@ -189,7 +204,7 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
     recent.add(id);
   }
   if (start && block.test(start)) {
-    const p = Bun.spawnSync([...cmd, "api", "call", "-s", start, "session.view"]);
+    const p = Bun.spawnSync([...cmd(), "api", "call", "-s", start, "session.view"]);
     if (p.success) {
       const id = object(JSON.parse(p.stdout.toString())).session_id;
       if (typeof id === "string" && sessionId.test(id)) active(id);
@@ -221,7 +236,7 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
   return {
     name: "rex",
     env: positionEnv,
-    recovery: Bun.main.startsWith("/$bunfs/") && block.test(process.env.REX_BLOCK ?? "") ? recovery(process.execPath) : undefined,
+    recovery: Bun.main.startsWith("/$bunfs/") && program() ? recovery(process.execPath) : undefined,
     here(env) { return env.REX_BLOCK && block.test(env.REX_BLOCK) ? env.REX_BLOCK : null; },
     async open({ argv, env, label, beside, side = "right" }) {
       if (!argv[0]) throw new Error("请在 argv 里指定要运行的程序");
@@ -238,8 +253,13 @@ export function rexDesk(start = process.env.REX_BLOCK || process.env.REX_SESSION
       if (!output) {
         const ids = await current();
         const id = [...recent].at(-1) ?? ids.at(-1);
-        if (!id) throw Error("请先打开一个会话再开图");
-        output = await call(["run", "-s", id, ...run]);
+        if (id) output = await call(["run", "-s", id, ...run]);
+        else {
+          if (!beside?.startsWith("start:link:")) throw Error("请先打开一个会话再开图");
+          const created=await call(["new","--json","--shell=none","--window="+label,...vars,"--",...argv]);
+          output=array(created.initial_windows)[0];
+          if(!output)throw invalid();
+        }
       }
       const ids = output.block_ids;
       if (!Array.isArray(ids) || typeof ids[0] !== "string" || !block.test(ids[0])) throw invalid();

@@ -7,7 +7,7 @@ export async function status(ai: AI, path = process.env.PATH) {
   if (!exe) return "missing";
   try {
     const args = ai === "claude" ? ["auth", "status", "--json"] : ["login", "status"];
-    const p = Bun.spawn([exe, ...args], { stdin:"ignore", stdout:"pipe", stderr:"pipe", timeout:5000 });
+    const p = Bun.spawn([exe, ...args], { env:{...process.env,PATH:path}, stdin:"ignore", stdout:"pipe", stderr:"pipe", timeout:5000 });
     const [code, out, err] = await Promise.all([p.exited, p.stdout.text(), p.stderr.text()]);
     if (ai === "claude") {
       const info: unknown = JSON.parse(out);

@@ -19,7 +19,12 @@ ${process.env.GW_HOME?"<key>GW_HOME</key>"+str(home):""}
 </dict></dict></plist>`;
   function state(){
     if(!existsSync(file))return "off";
-    return readFileSync(file,"utf8").includes("<array>"+command+"</array>")?"on":"moved";
+    if(readFileSync(file,"utf8").includes("<array>"+command+"</array>"))return "on";
+    const result=Bun.spawnSync(["/usr/bin/plutil","-extract","ProgramArguments","json","-o","-",file]);
+    if(!result.success)return "moved";
+    const args:unknown=JSON.parse(result.stdout.toString());
+    return Array.isArray(args)&&args.at(-1)==="kernel"&&typeof args[0]==="string"&&
+      args[0].startsWith("/")&&Bun.which(args[0])?"on":"moved";
   }
   function set(on:boolean){
     if(on){

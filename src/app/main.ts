@@ -6,6 +6,7 @@ const build = process.env.GW_BUILD || "dev";
 const args=process.argv.slice(3);
 const help=`用法
   gw                打开开始页，按 S 进设置，Q 退出
+  gw link           连接桌面端
   gw backup [文件]  在线备份，默认写到当前目录
   gw restore 文件   恢复到空的数据目录
   gw block 编号     打开一块已有的图
@@ -17,7 +18,7 @@ if((role==="--help"||role==="-h")&&!args.length){
   process.exit(0);
 }
 if(role!==undefined && !(
-  (["kernel","desk"].includes(role)&&!args.length) ||
+  (["kernel","desk","link"].includes(role)&&!args.length) ||
   (role==="mcp"&&(!args.length||args.length===1&&args[0]==="--read")) ||
   (role==="block"&&args.length===1&&/^[1-9]\d*$/.test(args[0]!)&&Number.isSafeInteger(Number(args[0]))) ||
   (["backup","restore"].includes(role)&&(!args.length&&role==="backup"||args.length===1&&args[0]&&!args[0].startsWith("-")))
@@ -39,6 +40,11 @@ if(role==="backup"||role==="restore"){
     else throw e;
     process.exit(1);
   }
+}
+
+if (role === "link") {
+  await (await import("./link")).link(build);
+  process.exit(0);
 }
 
 if (role === "kernel") {

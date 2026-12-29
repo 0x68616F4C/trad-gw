@@ -1,27 +1,12 @@
-import {launch,status,type AI} from "../agent";
+import {status} from "../agent";
 import {gatewayArgv,gatewayHome,type Client,type Found} from "../door";
 import type {Term} from "../term";
 import type {Recovery} from "../desk";
 import {settings} from "./settings";
 import {Editor,Page,human} from "./page";
-import okx from "./starters/okx.json";
-import binance from "./starters/binance.json";
-import hyper from "./starters/hyperliquid.json";
-import template from "./starters/template.json";
-import manifest from "../../modules/okx/manifest.json";
-import code from "../../modules/okx/module.js" with {type:"text"};
-
-function problem(detail:string){
-  const reason=/许可|批准/.test(detail)?"网站未获批准，请重新申请":
-    /超时|断开|连接失败/.test(detail)?"行情没接通，请检查网络后重试":
-    /known|\bat\b|时间/.test(detail)?"行情时间不对，请让 AI 修正模块":
-    /read|解码|解析/.test(detail)?"模块没读懂行情，请让 AI 修正读法":
-    /缺少|字段/.test(detail)?"行情字段不对，请让 AI 修正模块":"模块检查出错，请让 AI 查看并修复";
-  return reason+"。详情："+human(detail);
-}
-const choices=[okx,binance,hyper];
-const agents:AI[]=["codex","claude"];
-const names=["Codex","Claude Code","自带 OKX"];
+import {add,agents,choices,names,problem,question} from "./add";
+import {approval} from "../door/desktop";
+const okx=choices[0]!;
 const states={off:"已停",live:"在收",filling:"补历史",down:"断开",error:"出错"};
 
 type Options={recovery?:Recovery;home?:string;path?:string;env:string[]};
@@ -32,16 +17,14 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
   const page=new Page(t),prompt=new Editor(),session=new Editor();
   let market=okx,coin="BTC",period="1h",ai=2;
   let message="",busy=false,closed=false,loading=true,dashboard=false;
-  let found:Found,watch:Timer|undefined, tracking=false;
+  let found:Found,task:AbortController|undefined,tracking=false;
   const labels:string[]=[];
   const ready:boolean[]=[];
-  t.on("close",()=>{closed=true;clearTimeout(watch);done.resolve()});
+  t.on("close",()=>{closed=true;task?.abort();done.resolve()});
   t.title("行情网关");
   t.resume(exec);
   function update(){
-    const args:Record<string,string>={title:market.title,market:market.market,name:market.name,
-      symbol:market.symbol.replace("{coin}",coin),period,hosts:market.hosts.join("、")};
-    prompt.text=template.replace(/\{(\w+)\}/g,(_,key:string)=>args[key]!);
+    prompt.text=question(market,coin,period);
   }
   function select(i:number){
     if(i===2&&market!==okx)exchange(okx);
@@ -88,80 +71,31 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
       if(draft)m.errors=[...new Set([...draft.errors,...m.errors])];
     }
   }
-  let generation=0;
-  function stop(){
-    generation++;
-    clearTimeout(watch);tracking=false;t.status("idle");
-  }
   async function send(){
     if(tracking)return;
     const agent=agents[ai];
     if(agent&&!ready[ai])throw Error(labels[ai]+"，或选择自带 OKX");
-    if(agent&&!prompt.text.trim())throw Error("请先写下要发给 AI 的话");
-    const exe=agent&&Bun.which(agent,{PATH:path??process.env.PATH});
-    if(agent&&!exe)throw Error("找不到 "+names[ai]+"，请安装后重开网关");
-    if(agent)await c.call({do:"setting",key:"ai",value:agent});
-    const {name,title,hosts}=market;
-    const previous=(await c.call({do:"draft",name}))?.n;
-    await refresh();
-    const old=new Map(found.blocks.map(b=>[b.block,b.version]));
-    message="请在系统窗口确认访问网站";
-    t.status("blocked","等你批准");draw();
-    if(closed)return;
-    const grant=await c.call({do:"propose",name,title,hosts,why:"读取公开行情，画 "+coin+" "+period+" K 线"});
-    if(!grant.ok)throw Error(grant.say);
-    if(closed)return;
-    const ticket=++generation;
-    tracking=true;t.status("working");
-    // 门只给图块推送，等待提交时才查进度。
-    let showing=false;
-    async function follow(){
-      if(closed||ticket!==generation)return;
-      try{
-        const draft=await c.call({do:"draft",name});
-        if(draft?.live||agent&&draft?.n===previous)await refresh();
-        if(closed||ticket!==generation)return;
-        const chart=found.blocks.some(b=>b.where && old.get(b.block)!==b.version && b.menu.block==="chart" &&
-          b.menu.panes.some(p=>p.layers.some(l=>l.feed.module===name)));
-        if(chart && found.modules.some(m=>m.name===name&&m.live)){
-          stop();screen(true);draw();return;
-        }
-        if(draft && draft.n!==previous){
-          const passed=draft.checks.filter(x=>x.ok).length;
-          const bad=draft.checks.find(x=>x.ok===false);
-          message="第 "+draft.n+" 版 · "+passed+" 项通过 · "+(bad?problem(bad.say):draft.live?"已上线，正在摆图":"正在检查");
-          if(!agent && bad)throw Error(message);
-          if(!draft.live&&!bad&&!draft.checks.some(x=>x.what==="进度"))
-            throw Error(draft.checks.at(-1)?.say||"未上线，请在已有行情里查看模块");
-          if(!agent && draft.live && !showing){
-            showing=true;
-            const feed={module:name,output:"candle",params:{symbol:coin+"-USDT",period}};
-            await c.call({do:"show",menu:{block:"chart",title:"OKX  "+coin+"  "+period,panes:[{layers:[{as:"candles",feed}]}]}});
-          }
-        }
-      }catch(e){
-        if(closed||ticket!==generation)return;
-        if(c.connected){stop();fail(e);return}
-        message="内核已断开，正在重连";
-      }
-      draw();
-      if(ticket===generation&&!closed)watch=setTimeout(follow,650);
-    }
-    try{
-      if(agent&&exe){
-        const argv=launch(agent,prompt.text,{exec,env});
-        argv[0]=exe;
-        await c.call({do:"open",argv,label:title+" 行情"});
-        message=names[ai]+" 正在写模块";
-      }else{
-        message="正在检查自带 OKX 模块";
-        void c.call({do:"write",name,manifest,code}).catch(e=>{if(ticket===generation){stop();fail(e)}});
-      }
-      void follow();
-    }catch(e){stop();throw e}
+    const current=task=new AbortController();
+    const started=Promise.withResolvers<void>();
+    void add(c,{market,coin,period,agent,prompt:prompt.text,env,path,signal:current.signal,
+      step(at,say){
+        if(at===approval)t.status("blocked","等你批准");
+        else{tracking=true;t.status("working");started.resolve()}
+        message=at===approval?"请在系统窗口确认访问网站":say;
+        draw();
+      },
+    }).then(({found:list})=>{
+      if(current.signal.aborted)return;
+      found=list;screen(true);t.status("idle");
+    }).catch(e=>{if(!current.signal.aborted)fail(e)}).finally(()=>{
+      started.resolve();
+      if(current.signal.aborted)return;
+      tracking=false;draw();
+    });
+    await started.promise;
   }
   function cancel(){
-    stop();
+    task?.abort();tracking=false;t.status("idle");
     message="已停止等待，会话和检查仍可继续。可选择自带 OKX。";
   }
   function form(){
@@ -196,7 +130,7 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
     if(!found.modules.length)page.note("还没有模块",page.muted);
     for(const m of found.modules){
       page.note(m.name+"  ·  "+(m.n?"第 "+m.n+" 版":"未上线")+"  ·  "+(m.live?"运行中":"已停"));
-      for(const err of m.errors)page.warning(m.name,problem(err));
+      for(const err of m.errors)page.warning(m.name,problem(err).full);
       const prev=m.versions.find(v=>v.ok&&v.n<(m.n??0));
       if(m.n)page.buttons("",prev?[m.live?"停用":"启用","退回上一版"]:[m.live?"停用":"启用"],-1,i=>void run(async()=>{
         const name=m.name;
@@ -218,7 +152,7 @@ export async function start(c:Client,t:Term,{home,path,env,recovery}:Options){
     for(const {feed,state,who,always} of found.feeds){
       page.note([feed.module,feed.output,...Object.values(feed.params),states[state.is]].join("  "));
       page.note([always?"一直收":"",...who].filter(Boolean).join("、")||"无人使用",page.muted);
-      if(state.why)page.warning(JSON.stringify(feed),state.is==="error"?problem(state.why):human(state.why));
+      if(state.why)page.warning(JSON.stringify(feed),state.is==="error"?problem(state.why).full:human(state.why));
     }
     if(!found.sessions.length)return;
     page.line();page.note("清除标记  ·  选择或输入会话编号",page.accent,true);
