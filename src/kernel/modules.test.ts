@@ -126,6 +126,28 @@ test("真实沙箱异常退出，超出五分钟的不计，连续三次自动�
   expect(m.source("spread")).not.toBeNull();
 });
 
+test("进程死后重开，超过 30 秒才来数据也要接着收", async () => {
+  const { m, fake, step } = setup();
+  const crash = code.replace("const end =", 'if(params.symbol==="CRASH")for(let i=0;i<100;i++)console.log(i);const end =');
+  expect(crash).not.toBe(code);
+  await m.propose("a", { name: "fake", title: "行情", why: "测试", hosts: ["market.test"] });
+  expect((await m.submit("a", { name: "fake", manifest: onlyBars, code: crash })).live).toBeTrue();
+  let got = 0;
+  m.hub.use("a", feed, 1700000012345 - 60000, { past() {}, now() { got++; }, state() {} });
+  await until(() => got > 0);
+  const src = m.source("fake");
+  // 像合盖睡眠一样，重开的进程连上了，但隔了很久才有下一条。
+  fake.silent();
+  await expect(m.hub.query("b", { ...feed, params: { symbol: "CRASH", period: "1m" } }, [0, 60000])).rejects.toThrow();
+  await until(() => m.source("fake") !== src && fake.connected === 1);
+  step(31000);
+  await Bun.sleep(200);
+  got = 0;
+  fake.silent(false);
+  await until(() => got > 0);
+  expect(m.hub.list().find(x => x.who.includes("a"))!.state.is).toBe("live");
+});
+
 test("用户停用优先于已经在查的新版，重开后仍停用", async () => {
   const { m, fake, store, options } = setup();
   store.permit("fake", "market.test");

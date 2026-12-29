@@ -258,7 +258,9 @@ export class External extends Listening {
     this.candidate = undefined;
     const rollback = src.version.n < this.src.version.n;
     const live = (s: Source) => s.version.manifest.gives[this.feed.output]?.live;
-    if (rollback || !this.follow || !live(this.src) || !live(src)) {
+    // 同版本换进来说明旧进程已经死了，没有旧版可以留着等。
+    const restart = src !== this.src && src.version.n === this.src.version.n;
+    if (rollback || restart || !this.follow || !live(this.src) || !live(src)) {
       this.disconnect();
       this.src = src;
       if (rollback) this.reset();
