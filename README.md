@@ -42,6 +42,8 @@ bun install
 bun desktop/build.ts
 ```
 
+不装 Rust 也能打包。装了的话，第一次会现编几分钟，以后几秒。
+
 把 `dist/行情网关.app` 拖进“应用程序”，双击打开。包里已有 `gw`。想在终端用同一份，先确认并移走原来的 `~/.local/bin/gw`，再建软链接：
 
 ```sh
